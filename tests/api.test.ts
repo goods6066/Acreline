@@ -253,6 +253,63 @@ test('a database failure during removal is reported as JSON', async () => {
   expect(noBinding.status).toBe(503)
 })
 
+const unsubscribeUrl = 'https://example.test/api/unsubscribe'
+const unsubscribe = (email: unknown, env: unknown) =>
+  app.request(
+    unsubscribeUrl,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) },
+    env as never,
+  )
+
+test('the opt-out page is served as HTML with a working form', async () => {
+  const response = await app.request('https://example.test/unsubscribe')
+  expect(response.status).toBe(200)
+  expect(response.headers.get('content-type')).toStartWith('text/html')
+  const html = await response.text()
+  expect(html).toContain('<form id="unsubscribe-form">')
+  expect(html).toContain("fetch('/api/unsubscribe'")
+  expect(html).toContain('name="robots" content="noindex"')
+})
+
+test('opting out deletes the address after normalising it like a signup', async () => {
+  const { db, statements } = fakeDb({ changes: 1 })
+  const response = await unsubscribe('  Reader@Example.com ', { DB: db })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ ok: true })
+  expect(response.headers.get('cache-control')).toBe('no-store')
+
+  const deletes = statements.filter((s) => s.sql.trimStart().startsWith('DELETE FROM'))
+  expect(deletes).toHaveLength(1)
+  expect(deletes[0].params).toEqual(['reader@example.com'])
+})
+
+test('opting out answers the same for an unknown address so the list cannot be probed', async () => {
+  const { db } = fakeDb({ changes: 0 })
+  const response = await unsubscribe('missing@example.com', { DB: db })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ ok: true })
+})
+
+test('opting out without a usable address never reaches the database', async () => {
+  const { db, statements } = fakeDb()
+  for (const email of [undefined, '', '   ', 42, 'x'.repeat(300)]) {
+    const response = await unsubscribe(email, { DB: db })
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBeString()
+  }
+  expect(statements).toHaveLength(0)
+})
+
+test('opting out reports a missing database and a failed delete', async () => {
+  const noBinding = await unsubscribe('reader@example.com', {})
+  expect(noBinding.status).toBe(503)
+
+  const broken = fakeDb({ fail: true })
+  const failure = await unsubscribe('reader@example.com', { DB: broken.db })
+  expect(failure.status).toBe(500)
+  expect((await failure.json()).error).toBeString()
+})
+
 test('a missing database binding reports unavailability instead of pretending to save', async () => {
   const response = await app.request(`https://example.test${routes[0]}`, {
     method: 'POST',

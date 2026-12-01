@@ -196,6 +196,102 @@ app.delete('/api/subscribers', async (c) => {
   }
 })
 
+// Public opt-out. Anyone holding the address can remove it — that is what an
+// unsubscribe has to allow — and the answer is the same whether or not the row
+// existed, so the endpoint cannot be used to check who is on the list.
+app.post('/api/unsubscribe', async (c) => {
+  const body = await c.req.json<{ email?: unknown }>().catch(() => null)
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
+  if (!email || email.length > 254) {
+    return c.json({ error: 'Enter the address you subscribed with.' }, 400)
+  }
+
+  const db = c.env?.DB
+  if (!db) {
+    return c.json({ error: 'Unsubscribe is temporarily unavailable. Please try again later.' }, 503)
+  }
+
+  try {
+    await ensureSchema(db)
+    await db.prepare('DELETE FROM subscribers WHERE email = ?').bind(email).run()
+    return c.json({ ok: true }, 200, { 'Cache-Control': 'no-store' })
+  } catch {
+    return c.json({ error: 'We could not remove that address. Please try again.' }, 500)
+  }
+})
+
+// The page the email copy promises. The site is a single-page app with no
+// router, so the Worker serves this one document itself.
+const unsubscribePage = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<meta name="robots" content="noindex" />
+<title>Unsubscribe — Acreline AI</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #0b0908; color: #f5f2ef; font: 15px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { width: 100%; max-width: 440px; border-radius: 24px; padding: 32px; background: #151210; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06); }
+  h1 { margin: 0 0 8px; font-size: 24px; letter-spacing: -0.02em; }
+  p { margin: 0 0 20px; color: #a9a29b; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; }
+  label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  input { flex: 1 1 220px; min-width: 0; height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: #0b0908; color: inherit; font: inherit; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.12); }
+  input:focus { outline: none; box-shadow: inset 0 0 0 1px rgb(255 122 69 / 0.7); }
+  button { height: 48px; padding: 0 20px; border: 0; border-radius: 14px; background: #ff7a45; color: #170c06; font: inherit; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  #status { margin: 16px 0 0; font-size: 14px; }
+  #status.ok { color: #ffb547; }
+  footer { margin: 24px 0 0; font-size: 13px; }
+  a { color: #a9a29b; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Unsubscribe</h1>
+  <p>We store only the email address you gave us. Enter it here and it is deleted from the list.</p>
+  <form id="unsubscribe-form">
+    <label for="email">Email</label>
+    <input id="email" name="email" type="email" required autocomplete="email" placeholder="you@example.com" />
+    <button type="submit">Unsubscribe</button>
+  </form>
+  <p id="status" role="status" aria-live="polite"></p>
+  <footer><a href="/">Back to Acreline AI</a></footer>
+</main>
+<script>
+  const form = document.getElementById('unsubscribe-form')
+  const status = document.getElementById('status')
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    const button = form.querySelector('button')
+    button.disabled = true
+    status.className = ''
+    status.textContent = 'Removing…'
+    try {
+      const response = await fetch('/api/unsubscribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: document.getElementById('email').value }),
+      })
+      const body = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(body.error || 'Something went wrong.')
+      form.hidden = true
+      status.className = 'ok'
+      status.textContent = 'That address is off the list. You will not hear from us again.'
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : 'Something went wrong.'
+      button.disabled = false
+    }
+  })
+</script>
+</body>
+</html>`
+
+app.get('/unsubscribe', (c) => c.html(unsubscribePage, 200, { 'Cache-Control': 'no-store' }))
+
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))
 
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw))
