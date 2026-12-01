@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Aurora } from '../components/Aurora'
 import { Button } from '../components/Button'
 import { Container } from '../components/Container'
+import { InlineText } from '../components/InlineText'
 import { Reveal } from '../components/Reveal'
 import { cta } from '../content'
 
@@ -68,7 +69,9 @@ export function Cta() {
                   </Button>
                 </form>
               )}
-              <p className="mt-3 text-[13px] text-muted">{cta.note}</p>
+              <p className="mt-3 text-[13px] text-muted">
+                <InlineText parts={cta.note} />
+              </p>
               {state === 'error' && <p className="mt-3 text-[13px] text-accent-3">{message}</p>}
             </div>
           </div>

@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react'
 import { useState } from 'react'
 
 import { Container } from '../components/Container'
+import { InlineText } from '../components/InlineText'
 import { Reveal } from '../components/Reveal'
 import { SectionHeading } from '../components/SectionHeading'
 import { faq } from '../content'
@@ -46,7 +47,9 @@ export function Faq() {
                         transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
                         className="overflow-hidden"
                       >
-                        <p className="px-6 pb-6 text-[15px] leading-relaxed text-muted">{item.a}</p>
+                        <p className="px-6 pb-6 text-[15px] leading-relaxed text-muted">
+                          {typeof item.a === 'string' ? item.a : <InlineText parts={item.a} />}
+                        </p>
                       </motion.div>
                     )}
                   </AnimatePresence>
