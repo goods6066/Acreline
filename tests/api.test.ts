@@ -292,7 +292,7 @@ test('opting out answers the same for an unknown address so the list cannot be p
 
 test('opting out without a usable address never reaches the database', async () => {
   const { db, statements } = fakeDb()
-  for (const email of [undefined, '', '   ', 42, 'x'.repeat(300)]) {
+  for (const email of [undefined, '', '   ', 42, 'nope', 'a@b', 'x'.repeat(300)]) {
     const response = await unsubscribe(email, { DB: db })
     expect(response.status).toBe(400)
     expect((await response.json()).error).toBeString()
