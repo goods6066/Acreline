@@ -13,7 +13,6 @@ export const nav = {
     { label: 'Strategies', href: '#how' },
     { label: 'Pricing', href: '#pricing' },
   ],
-  signIn: { label: 'Log in', href: '#cta' },
   cta: { label: 'Start free', href: '#cta' },
 }
 
@@ -23,11 +22,9 @@ export const hero = {
   highlight: 'closes',
   description:
     '44 AI agents scan county records, auctions and off-market listings, underwrite every property in seconds, and handle the seller outreach — so you can buy below market without the spreadsheets.',
-  primary: { label: 'Browse sample deals', href: '#deals' },
+  primary: { label: 'Browse the deal feed', href: '#deals' },
   secondary: { label: 'See how it works', href: '#how' },
   footnote: 'Pro is free forever. No card, no trial, no unlock fee.',
-  rating: '5.0',
-  ratingNote: 'Used by 2,742 investors to source deals without paying for software.',
 }
 
 export const proStrip = {
@@ -104,11 +101,11 @@ export const steps = {
 }
 
 export const deals = {
-  eyebrow: 'Sample deal feed',
+  eyebrow: 'Example deal feed',
   title: 'What the scanner actually returns',
   description:
-    'Illustrative deal cards showing the shape of the feed: source, price, estimated rent and cash flow. Live data comes from county and auction sources after you connect a market.',
-  note: 'Sample properties with illustrative numbers, not a live inventory.',
+    'A preview of the scanner output: source, price, estimated rent and cash flow. These are examples; live inventory appears once a market is connected.',
+  note: 'Example properties with illustrative underwriting, not a live inventory.',
   items: [
     {
       address: '1420 Marigold St',
@@ -199,37 +196,10 @@ export const deals = {
 
 export const metrics = [
   { value: 44, decimals: 0, suffix: '', label: 'AI agents on one account' },
-  { value: 2742, decimals: 0, suffix: '+', label: 'Investors using the feed' },
+  { value: 24, decimals: 0, suffix: '/7', label: 'Continuous source scanning' },
   { value: 18, decimals: 0, suffix: '', label: 'Public sources scanned' },
   { value: 95, decimals: 0, suffix: '%', label: 'Of the busywork automated' },
 ]
-
-export const testimonials = {
-  eyebrow: 'Sample stories',
-  title: 'What a working feed changes',
-  note: 'Illustrative examples written for this demo build.',
-  items: [
-    {
-      quote:
-        'I stopped opening six tabs every morning. The agents bring me a short list, I approve two, and the seller emails are already written. Twenty minutes instead of three hours.',
-      name: 'Mara Ellison',
-      role: 'Small business owner, Ohio',
-      hue: 250,
-    },
-    {
-      quote: 'The underwriting is what sold me. Every number comes with its source, so I can argue with it instead of guessing.',
-      name: 'Devon Price',
-      role: 'First-time investor, Tennessee',
-      hue: 170,
-    },
-    {
-      quote: 'We run the BRRRR playbook on two properties a quarter now. Same team, same hours, just far less searching.',
-      name: 'Priya Raman',
-      role: 'Buy & hold investor, Florida',
-      hue: 20,
-    },
-  ],
-}
 
 export const pricing = {
   eyebrow: 'Pricing',
@@ -244,7 +214,7 @@ export const pricing = {
       popular: false,
       badge: '',
       description: 'Look around the market and test the AI on a few deals.',
-      cta: 'Create a free account',
+      cta: 'Join the waitlist',
       features: [
         'On-market deal feed',
         '10 deal analyses / month',
@@ -260,7 +230,7 @@ export const pricing = {
       price: '$0',
       priceNote: 'free forever',
       description: 'The whole platform: every agent, every deal type, no limits worth worrying about.',
-      cta: 'Start Pro for free',
+      cta: 'Get early access',
       popular: true,
       badge: 'Free, not a trial',
       features: [
@@ -282,7 +252,7 @@ export const pricing = {
       popular: false,
       badge: '',
       description: 'Optional hand-holding: a coach, a lender network and a team that closes with you.',
-      cta: 'Book a strategy call',
+      cta: 'Talk to us',
       features: [
         'Everything in Pro — still $0',
         '1-on-1 coaching matched to your strategy',
@@ -322,17 +292,18 @@ export const faq = {
     },
     {
       q: 'What happens to my data?',
-      a: 'Your markets, notes and saved deals belong to you. This demo build stores nothing: the form on this page does not save addresses and no email is sent.',
+      a: 'We store the email address you submit and nothing else. It is used only to contact you about Acreline, never sold, and you can ask us to delete it at any time.',
     },
   ],
 }
 
 export const cta = {
   title: 'Start with Pro. Pay nothing.',
-  description: 'Pick a market, let the agents scan it, and see what comes back tonight.',
+  description: 'Leave your email and we will send your invite as soon as your market opens.',
   placeholder: 'you@example.com',
-  button: 'Create free account',
-  success: 'Demo complete. Nothing was saved and no email was sent.',
+  button: 'Request early access',
+  note: 'One email when your invite is ready. No spam, and you can opt out any time.',
+  success: 'You are on the list. We will email your invite as soon as your market opens.',
 }
 
 export const footer = {
@@ -343,5 +314,5 @@ export const footer = {
     { title: 'Resources', links: ['Guides', 'Deal calculator', 'Glossary', 'Support'] },
     { title: 'Legal', links: ['Privacy', 'Terms', 'Disclosures', 'Licenses'] },
   ],
-  legal: `© ${new Date().getFullYear()} ${brand.name}. Demo site, not a licensed brokerage.`,
+  legal: `© ${new Date().getFullYear()} ${brand.name}. Not a licensed brokerage.`,
 }
