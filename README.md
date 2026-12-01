@@ -66,8 +66,8 @@ export. Use the route below for production.
 
 ### Exporting from production
 
-`GET /api/subscribers` in `src/worker/index.ts` returns the list to whoever
-holds the owner token. It is shut until you set a secret, so the route is never
+The owner routes in `src/worker/index.ts` read and prune the list for whoever
+holds the owner token. They are shut until you set a secret, so they are never
 public by default:
 
 1. Open Sites → Secrets → Production and add `SUBSCRIBERS_TOKEN` with a long
@@ -88,8 +88,23 @@ curl -sS -H "Authorization: Bearer $TOKEN" "https://acreline-ai.freebuff.site/ap
 A missing or wrong token gets a `401` with no rows, and every response is
 `Cache-Control: no-store`. The route reads the table a thousand rows at a time
 and stops at 20,000; the JSON says `"truncated": true` if that cap is reached.
-For local development, put `SUBSCRIBERS_TOKEN=...` in `.dev.vars` (ignored by
-git) and call the same paths on the dev server.
+
+To remove a single address, such as a test signup, send the same token with
+`DELETE` and the address in the JSON body (never in the URL, so it stays out of
+request logs):
+
+```sh
+curl -sS -X DELETE -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"email":"someone@example.com"}' \
+  https://acreline-ai.freebuff.site/api/subscribers
+# {"ok":true,"deleted":1}  ·  404 when the address is not on the list
+```
+
+The address is trimmed and lowercased first, matching how signups are stored,
+and only that one row is deleted. For local development, put
+`SUBSCRIBERS_TOKEN=...` in `.dev.vars` (ignored by git) and call the same paths
+on the dev server.
 
 ## Deploy with Freebuff Sites
 
