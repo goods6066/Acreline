@@ -1,4 +1,4 @@
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
 // The Worker in front of the static site. Add API routes here; everything
@@ -69,10 +69,11 @@ app.post('/api/subscribe', async (c) => {
   }
 })
 
-// Owner-only export of the signup list. The route stays shut until a
-// SUBSCRIBERS_TOKEN secret exists, so a fresh deployment never serves the list
-// publicly. Read it with `GET /api/subscribers` (JSON) or
-// `GET /api/subscribers?format=csv`.
+// Owner-only access to the signup list. The routes stay shut until a
+// SUBSCRIBERS_TOKEN secret exists, so a fresh deployment never serves or
+// changes the list publicly. Read it with `GET /api/subscribers` (JSON) or
+// `GET /api/subscribers?format=csv`, and remove one address with
+// `DELETE /api/subscribers` carrying `{"email": "..."}`.
 const EXPORT_PAGE = 1000
 const EXPORT_MAX_ROWS = 20_000
 
@@ -93,12 +94,10 @@ async function tokenMatches(provided: string, expected: string) {
   return difference === 0
 }
 
-function csvCell(value: string | number) {
-  const text = String(value)
-  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
-}
-
-app.get('/api/subscribers', async (c) => {
+// Shared gate for the owner routes: 503 until the secret exists, 401 for a
+// missing or wrong bearer token. Returns the response to send, or null when the
+// caller may continue.
+async function denied(c: Context<{ Bindings: Env }>) {
   const expected = c.env?.SUBSCRIBERS_TOKEN
   if (!expected) {
     return c.json({ error: 'The signup export is not configured.' }, 503)
@@ -109,6 +108,18 @@ app.get('/api/subscribers', async (c) => {
   if (!provided || !(await tokenMatches(provided, expected))) {
     return c.json({ error: 'Unauthorized.' }, 401, { 'WWW-Authenticate': 'Bearer' })
   }
+
+  return null
+}
+
+function csvCell(value: string | number) {
+  const text = String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+app.get('/api/subscribers', async (c) => {
+  const blocked = await denied(c)
+  if (blocked) return blocked
 
   const db = c.env?.DB
   if (!db) {
@@ -152,6 +163,36 @@ app.get('/api/subscribers', async (c) => {
     )
   } catch {
     return c.json({ error: 'Could not read the subscriber list.' }, 500)
+  }
+})
+
+// Owner-only removal of a single address, e.g. a test signup. The body is JSON
+// rather than a query string so an email address never lands in a request log.
+app.delete('/api/subscribers', async (c) => {
+  const blocked = await denied(c)
+  if (blocked) return blocked
+
+  const body = await c.req.json<{ email?: unknown }>().catch(() => null)
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
+  if (!email || email.length > 254) {
+    return c.json({ error: 'Provide the address to remove as {"email": "..."}.' }, 400)
+  }
+
+  const db = c.env?.DB
+  if (!db) {
+    return c.json({ error: 'The database is unavailable.' }, 503)
+  }
+
+  try {
+    await ensureSchema(db)
+    const result = await db.prepare('DELETE FROM subscribers WHERE email = ?').bind(email).run()
+    const deleted = result.meta?.changes ?? 0
+    if (deleted === 0) {
+      return c.json({ error: 'That address is not on the list.' }, 404)
+    }
+    return c.json({ ok: true, deleted }, 200, { 'Cache-Control': 'no-store' })
+  } catch {
+    return c.json({ error: 'Could not remove that address.' }, 500)
   }
 })
 

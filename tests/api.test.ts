@@ -179,6 +179,80 @@ test('the authenticated export reports a database failure as JSON', async () => 
   expect(noBinding.status).toBe(503)
 })
 
+const deleteHeaders = { authorization: `Bearer ${exportToken}`, 'Content-Type': 'application/json' }
+const deleteRequest = (email: unknown, env: unknown) =>
+  app.request(
+    exportUrl,
+    { method: 'DELETE', headers: deleteHeaders, body: JSON.stringify({ email }) },
+    env as never,
+  )
+
+test('removing an address stays shut until a token secret is configured', async () => {
+  const { db, statements } = fakeDb()
+  const response = await deleteRequest('first@example.com', { DB: db })
+  expect(response.status).toBe(503)
+  expect((await response.json()).error).toBeString()
+  expect(statements).toHaveLength(0)
+})
+
+test('removing an address rejects missing, wrong and non-bearer credentials', async () => {
+  const { db, statements } = fakeDb()
+  const env = { DB: db, SUBSCRIBERS_TOKEN: exportToken }
+  for (const authorization of [undefined, 'Bearer wrong-token', `Basic ${exportToken}`]) {
+    const response = await app.request(
+      exportUrl,
+      {
+        method: 'DELETE',
+        headers: authorization ? { authorization, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'first@example.com' }),
+      },
+      env as never,
+    )
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toBe('Bearer')
+  }
+  expect(statements).toHaveLength(0)
+})
+
+test('the owner token removes exactly one lowercased address', async () => {
+  const { db, statements } = fakeDb({ changes: 1 })
+  const response = await deleteRequest('  First@Example.com ', { DB: db, SUBSCRIBERS_TOKEN: exportToken })
+  expect(response.status).toBe(200)
+  expect(await response.json()).toEqual({ ok: true, deleted: 1 })
+
+  const deletes = statements.filter((s) => s.sql.trimStart().startsWith('DELETE FROM'))
+  expect(deletes).toHaveLength(1)
+  expect(deletes[0].params).toEqual(['first@example.com'])
+})
+
+test('removing an address that is not on the list says so', async () => {
+  const { db } = fakeDb({ changes: 0 })
+  const response = await deleteRequest('missing@example.com', { DB: db, SUBSCRIBERS_TOKEN: exportToken })
+  expect(response.status).toBe(404)
+  expect((await response.json()).error).toBeString()
+})
+
+test('removing an address with no email never reaches the database', async () => {
+  const { db, statements } = fakeDb()
+  const env = { DB: db, SUBSCRIBERS_TOKEN: exportToken }
+  for (const email of [undefined, '', '   ', 42, 'x'.repeat(300)]) {
+    const response = await deleteRequest(email, env)
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toBeString()
+  }
+  expect(statements).toHaveLength(0)
+})
+
+test('a database failure during removal is reported as JSON', async () => {
+  const broken = fakeDb({ fail: true })
+  const response = await deleteRequest('first@example.com', { DB: broken.db, SUBSCRIBERS_TOKEN: exportToken })
+  expect(response.status).toBe(500)
+  expect((await response.json()).error).toBeString()
+
+  const noBinding = await deleteRequest('first@example.com', { SUBSCRIBERS_TOKEN: exportToken })
+  expect(noBinding.status).toBe(503)
+})
+
 test('a missing database binding reports unavailability instead of pretending to save', async () => {
   const response = await app.request(`https://example.test${routes[0]}`, {
     method: 'POST',
