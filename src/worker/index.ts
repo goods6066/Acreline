@@ -202,7 +202,9 @@ app.delete('/api/subscribers', async (c) => {
 app.post('/api/unsubscribe', async (c) => {
   const body = await c.req.json<{ email?: unknown }>().catch(() => null)
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
-  if (!email || email.length > 254) {
+  // Same shape check as the signup form: nothing else can be in the table, so
+  // anything else is a bad request rather than a quiet no-op.
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return c.json({ error: 'Enter the address you subscribed with.' }, 400)
   }
 
