@@ -59,8 +59,11 @@ npx wrangler d1 execute <database-id> --remote --command "delete from subscriber
 ```
 
 Swap `--remote` for `--local` to run the same queries against the dev database.
-A database Sites provisions lives in the hosting account, so read it through
-that environment's storage view rather than from a laptop.
+A database Sites provisions lives in the hosting account, not in your own
+Cloudflare account, so those `--remote` commands cannot reach it. Sites shows
+the `DB` binding and how much storage it uses, but it has no table browser or
+export: reading production signups needs code running in the Worker (a small
+read or export route), not a query from a laptop.
 
 ## Deploy with Freebuff Sites
 
