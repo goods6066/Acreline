@@ -292,7 +292,11 @@ export const faq = {
     },
     {
       q: 'What happens to my data?',
-      a: 'We store the email address you submit and nothing else. It is used only to contact you about Acreline, never sold, and you can ask us to delete it at any time.',
+      a: [
+        'We store the email address you submit and nothing else. It is used only to contact you about Acreline, never sold, and you can ',
+        { label: 'opt out', href: '/unsubscribe' },
+        ' at any time.',
+      ],
     },
   ],
 }
@@ -302,7 +306,11 @@ export const cta = {
   description: 'Leave your email and we will send your invite as soon as your market opens.',
   placeholder: 'you@example.com',
   button: 'Request early access',
-  note: 'One email when your invite is ready. No spam, and you can opt out any time.',
+  note: [
+    'One email when your invite is ready. No spam, and you can ',
+    { label: 'opt out any time', href: '/unsubscribe' },
+    '.',
+  ],
   success: 'You are on the list. We will email your invite as soon as your market opens.',
 }
 
