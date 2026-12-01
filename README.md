@@ -40,6 +40,28 @@ Local signups live in `.wrangler/state`; inspect them with:
 bunx wrangler d1 execute DB --local --command "select email, created_at from subscribers order by id desc"
 ```
 
+### Reading the list
+
+The Worker only writes; nothing serves the list back, so the table is what you
+query or export. Against a database in your own Cloudflare account
+(`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exported, and the database
+id passed instead of `DB`):
+
+```sh
+# every signup, newest first
+npx wrangler d1 execute <database-id> --remote --command "select id, email, source, created_at from subscribers order by id desc"
+
+# one email per line, for an email-provider import
+npx wrangler d1 execute <database-id> --remote --json --command "select email from subscribers order by id" | jq -r '.[0].results[].email' > signups.csv
+
+# remove a row, e.g. a test address
+npx wrangler d1 execute <database-id> --remote --command "delete from subscribers where email = 'someone@example.com'"
+```
+
+Swap `--remote` for `--local` to run the same queries against the dev database.
+A database Sites provisions lives in the hosting account, so read it through
+that environment's storage view rather than from a laptop.
+
 ## Deploy with Freebuff Sites
 
 `deploy.json` already points at the build output. Add a D1 database named `DB`
