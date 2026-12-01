@@ -4,10 +4,11 @@ import app from '../src/worker/index'
 const routes = ['/api/subscribe']
 
 type Recorded = { sql: string; params: unknown[] }
+type Row = { id: number; email: string; source: string; created_at: string }
 
 // Minimal stand-in for a D1 binding: records statements so tests can check the
 // SQL the Worker runs without needing workerd or a real database.
-function fakeDb({ changes = 1, fail = false }: { changes?: number; fail?: boolean } = {}) {
+function fakeDb({ changes = 1, fail = false, rows = [] }: { changes?: number; fail?: boolean; rows?: Row[] } = {}) {
   const statements: Recorded[] = []
   const db = {
     prepare(sql: string) {
@@ -18,6 +19,11 @@ function fakeDb({ changes = 1, fail = false }: { changes?: number; fail?: boolea
               if (fail) throw new Error('database unavailable')
               statements.push({ sql, params })
               return { success: true, meta: { changes } }
+            },
+            all: async () => {
+              if (fail) throw new Error('database unavailable')
+              statements.push({ sql, params })
+              return { success: true, results: rows }
             },
           }
         },
@@ -113,6 +119,64 @@ test('duplicate addresses and database failures stay JSON and never 500 silently
   )
   expect(brokenResponse.status).toBe(500)
   expect((await brokenResponse.json()).error).toBeString()
+})
+
+const exportUrl = 'https://example.test/api/subscribers'
+const exportToken = 'a-long-random-owner-token'
+const sampleRows: Row[] = [
+  { id: 1, email: 'first@example.com', source: 'landing', created_at: '2026-11-01T10:00:00.000Z' },
+  { id: 2, email: 'second@example.com', source: 'landing', created_at: '2026-11-02T10:00:00.000Z' },
+]
+
+test('the signup export stays shut until a token secret is configured', async () => {
+  const { db, statements } = fakeDb({ rows: sampleRows })
+  const response = await app.request(exportUrl, {}, { DB: db } as never)
+  expect(response.status).toBe(503)
+  expect((await response.json()).error).toBeString()
+  expect(statements).toHaveLength(0)
+})
+
+test('the signup export rejects missing, wrong and non-bearer credentials', async () => {
+  const { db } = fakeDb({ rows: sampleRows })
+  const env = { DB: db, SUBSCRIBERS_TOKEN: exportToken } as never
+  for (const headers of [{}, { authorization: 'Bearer wrong-token' }, { authorization: `Basic ${exportToken}` }]) {
+    const response = await app.request(exportUrl, { headers }, env)
+    expect(response.status).toBe(401)
+    expect(response.headers.get('www-authenticate')).toBe('Bearer')
+    expect((await response.json()).error).toBeString()
+  }
+})
+
+test('the owner token returns the rows as JSON and as CSV', async () => {
+  const { db } = fakeDb({ rows: sampleRows })
+  const env = { DB: db, SUBSCRIBERS_TOKEN: exportToken } as never
+  const headers = { authorization: `Bearer ${exportToken}` }
+
+  const json = await app.request(exportUrl, { headers }, env)
+  expect(json.status).toBe(200)
+  expect(json.headers.get('cache-control')).toBe('no-store')
+  expect(await json.json()).toEqual({ count: 2, truncated: false, subscribers: sampleRows })
+
+  const csv = await app.request(`${exportUrl}?format=csv`, { headers }, env)
+  expect(csv.status).toBe(200)
+  expect(csv.headers.get('content-type')).toStartWith('text/csv')
+  expect(csv.headers.get('content-disposition')).toContain('attachment')
+  expect(await csv.text()).toBe(
+    'id,email,source,created_at\n' +
+      '1,first@example.com,landing,2026-11-01T10:00:00.000Z\n' +
+      '2,second@example.com,landing,2026-11-02T10:00:00.000Z\n',
+  )
+})
+
+test('the authenticated export reports a database failure as JSON', async () => {
+  const broken = fakeDb({ fail: true })
+  const env = { DB: broken.db, SUBSCRIBERS_TOKEN: exportToken } as never
+  const failure = await app.request(exportUrl, { headers: { authorization: `Bearer ${exportToken}` } }, env)
+  expect(failure.status).toBe(500)
+  expect((await failure.json()).error).toBeString()
+
+  const noBinding = await app.request(exportUrl, { headers: { authorization: `Bearer ${exportToken}` } }, { SUBSCRIBERS_TOKEN: exportToken } as never)
+  expect(noBinding.status).toBe(503)
 })
 
 test('a missing database binding reports unavailability instead of pretending to save', async () => {

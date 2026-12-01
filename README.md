@@ -42,8 +42,8 @@ bunx wrangler d1 execute DB --local --command "select email, created_at from sub
 
 ### Reading the list
 
-The Worker only writes; nothing serves the list back, so the table is what you
-query or export. Against a database in your own Cloudflare account
+The Worker writes signups, and the owner-only route below serves them back.
+Against a database in your own Cloudflare account
 (`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` exported, and the database
 id passed instead of `DB`):
 
@@ -60,10 +60,36 @@ npx wrangler d1 execute <database-id> --remote --command "delete from subscriber
 
 Swap `--remote` for `--local` to run the same queries against the dev database.
 A database Sites provisions lives in the hosting account, not in your own
-Cloudflare account, so those `--remote` commands cannot reach it. Sites shows
-the `DB` binding and how much storage it uses, but it has no table browser or
-export: reading production signups needs code running in the Worker (a small
-read or export route), not a query from a laptop.
+Cloudflare account, so those `--remote` commands cannot reach it, and Sites
+shows only the `DB` binding and its storage usage, with no table browser or
+export. Use the route below for production.
+
+### Exporting from production
+
+`GET /api/subscribers` in `src/worker/index.ts` returns the list to whoever
+holds the owner token. It is shut until you set a secret, so the route is never
+public by default:
+
+1. Open Sites → Secrets → Production and add `SUBSCRIBERS_TOKEN` with a long
+   random value, e.g. the output of `openssl rand -hex 32`. Until it exists the
+   route answers `503`.
+2. Send that value as a bearer token:
+
+```sh
+TOKEN=...   # the value you saved under Sites → Secrets
+
+# JSON: { count, truncated, subscribers: [{ id, email, source, created_at }] }
+curl -sS -H "Authorization: Bearer $TOKEN" https://acreline-ai.freebuff.site/api/subscribers
+
+# CSV, ready for an email-provider import
+curl -sS -H "Authorization: Bearer $TOKEN" "https://acreline-ai.freebuff.site/api/subscribers?format=csv" > signups.csv
+```
+
+A missing or wrong token gets a `401` with no rows, and every response is
+`Cache-Control: no-store`. The route reads the table a thousand rows at a time
+and stops at 20,000; the JSON says `"truncated": true` if that cap is reached.
+For local development, put `SUBSCRIBERS_TOKEN=...` in `.dev.vars` (ignored by
+git) and call the same paths on the dev server.
 
 ## Deploy with Freebuff Sites
 

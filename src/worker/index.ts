@@ -6,6 +6,7 @@ import { bodyLimit } from 'hono/body-limit'
 type Env = {
   ASSETS: Fetcher
   DB?: D1Database
+  SUBSCRIBERS_TOKEN?: string
 }
 
 const app = new Hono<{ Bindings: Env }>()
@@ -65,6 +66,92 @@ app.post('/api/subscribe', async (c) => {
     return c.json({ ok: true })
   } catch {
     return c.json({ error: 'We could not save your email. Please try again.' }, 500)
+  }
+})
+
+// Owner-only export of the signup list. The route stays shut until a
+// SUBSCRIBERS_TOKEN secret exists, so a fresh deployment never serves the list
+// publicly. Read it with `GET /api/subscribers` (JSON) or
+// `GET /api/subscribers?format=csv`.
+const EXPORT_PAGE = 1000
+const EXPORT_MAX_ROWS = 20_000
+
+type Subscriber = { id: number; email: string; source: string; created_at: string }
+
+// Hash both values before comparing so the check does not leak the token's
+// length or fail early on the first differing byte.
+async function tokenMatches(provided: string, expected: string) {
+  const encoder = new TextEncoder()
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', encoder.encode(provided)),
+    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
+  ])
+  const left = new Uint8Array(a)
+  const right = new Uint8Array(b)
+  let difference = 0
+  for (let i = 0; i < left.length; i += 1) difference |= left[i] ^ right[i]
+  return difference === 0
+}
+
+function csvCell(value: string | number) {
+  const text = String(value)
+  return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
+}
+
+app.get('/api/subscribers', async (c) => {
+  const expected = c.env?.SUBSCRIBERS_TOKEN
+  if (!expected) {
+    return c.json({ error: 'The signup export is not configured.' }, 503)
+  }
+
+  const authorization = c.req.header('authorization') ?? ''
+  const provided = authorization.startsWith('Bearer ') ? authorization.slice(7).trim() : ''
+  if (!provided || !(await tokenMatches(provided, expected))) {
+    return c.json({ error: 'Unauthorized.' }, 401, { 'WWW-Authenticate': 'Bearer' })
+  }
+
+  const db = c.env?.DB
+  if (!db) {
+    return c.json({ error: 'The database is unavailable.' }, 503)
+  }
+
+  try {
+    await ensureSchema(db)
+
+    // D1 caps how many rows one query returns, so page through by id.
+    const rows: Subscriber[] = []
+    let cursor = 0
+    while (rows.length < EXPORT_MAX_ROWS) {
+      const page = await db
+        .prepare('SELECT id, email, source, created_at FROM subscribers WHERE id > ? ORDER BY id LIMIT ?')
+        .bind(cursor, EXPORT_PAGE)
+        .all<Subscriber>()
+      rows.push(...page.results)
+      if (page.results.length < EXPORT_PAGE) break
+      cursor = page.results[page.results.length - 1].id
+    }
+
+    if (c.req.query('format') === 'csv') {
+      const lines = ['id,email,source,created_at']
+      for (const row of rows) {
+        lines.push([row.id, row.email, row.source, row.created_at].map(csvCell).join(','))
+      }
+      const filename = `subscribers-${new Date().toISOString().slice(0, 10)}.csv`
+      return c.body(`${lines.join('\n')}\n`, 200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+      })
+    }
+
+    return c.json(
+      { count: rows.length, truncated: rows.length >= EXPORT_MAX_ROWS, subscribers: rows },
+      200,
+      { 'Cache-Control': 'no-store' },
+    )
+  } catch {
+    return c.json({ error: 'Could not read the subscriber list.' }, 500)
   }
 })
 
