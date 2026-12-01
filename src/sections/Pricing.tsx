@@ -50,7 +50,7 @@ export function Pricing() {
                   )}
                   <span className="text-[14px] text-muted">{tier.priceNote}</span>
                 </div>
-                <Button variant={tier.popular ? 'primary' : 'secondary'} className="mt-7 w-full">
+                <Button href="#cta" variant={tier.popular ? 'primary' : 'secondary'} className="mt-7 w-full">
                   {tier.cta}
                 </Button>
                 <ul className="mt-7 flex flex-col gap-3 border-t border-line pt-7">

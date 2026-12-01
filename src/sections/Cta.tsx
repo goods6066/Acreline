@@ -68,7 +68,7 @@ export function Cta() {
                   </Button>
                 </form>
               )}
-              <p className="mt-3 text-[13px] text-muted">Demo form. Addresses are not saved and no email is sent.</p>
+              <p className="mt-3 text-[13px] text-muted">{cta.note}</p>
               {state === 'error' && <p className="mt-3 text-[13px] text-accent-3">{message}</p>}
             </div>
           </div>

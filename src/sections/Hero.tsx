@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { ArrowRight, Sparkles, Star } from 'lucide-react'
+import { ArrowRight, Sparkles } from 'lucide-react'
 
 import { Aurora } from '../components/Aurora'
 import { Button } from '../components/Button'
@@ -77,21 +77,6 @@ export function Hero() {
             {hero.footnote}
           </motion.p>
 
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.8, delay: 0.6 }}
-            className="mt-6 flex flex-col items-center gap-2 sm:flex-row sm:gap-3"
-          >
-            <span className="flex items-center gap-1">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Star key={i} className="size-3.5 fill-accent-2 text-accent-2" />
-              ))}
-              <span className="ml-1 text-[13px] font-medium text-fg">{hero.rating}</span>
-            </span>
-            <span className="hidden h-1 w-1 rounded-full bg-line-strong sm:block" />
-            <p className="max-w-sm text-[13px] text-muted">{hero.ratingNote}</p>
-          </motion.div>
         </div>
 
         <motion.div
