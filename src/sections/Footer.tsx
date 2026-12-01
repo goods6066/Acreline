@@ -38,7 +38,12 @@ export function Footer() {
           ))}
         </div>
         <div className="mt-16 flex flex-col-reverse items-start justify-between gap-4 border-t border-line pt-6 sm:flex-row sm:items-center">
-          <p className="text-[13px] text-faint">{footer.legal}</p>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <p className="text-[13px] text-faint">{footer.legal}</p>
+            <a href="/unsubscribe" className="text-[13px] text-muted transition-colors hover:text-fg">
+              Unsubscribe
+            </a>
+          </div>
           <div className="flex items-center gap-1">
             {socials.map((s) => (
               <a

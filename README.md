@@ -40,6 +40,30 @@ Local signups live in `.wrangler/state`; inspect them with:
 bunx wrangler d1 execute DB --local --command "select email, created_at from subscribers order by id desc"
 ```
 
+### Opting out
+
+The page promises people can opt out any time, so every subscriber can do it
+without an account or a secret:
+
+- `/unsubscribe` is a small form (the Worker serves the document itself, since
+  the site has no router). The footer links to it.
+- `POST /api/unsubscribe` with `{"email": "..."}` deletes that one address and
+  answers `{"ok": true}`.
+
+```sh
+curl -sS -X POST -H "Content-Type: application/json" \
+  -d '{"email":"someone@example.com"}' \
+  https://acreline-ai.freebuff.site/api/unsubscribe
+# {"ok":true}
+```
+
+The address is trimmed and lowercased like a signup. The answer is the same
+whether or not the row existed, so nobody can use the endpoint to check who is
+on the list. The row is deleted rather than flagged, which matches the FAQ
+("we store the email address you submit and nothing else"); a later signup from
+the same address simply starts over. Only `/api/subscribers` needs
+`SUBSCRIBERS_TOKEN`; opting out never does.
+
 ### Reading the list
 
 The Worker writes signups, and the owner-only route below serves them back.
