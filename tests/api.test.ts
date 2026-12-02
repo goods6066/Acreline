@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test'
+import { expect, spyOn, test } from 'bun:test'
 import app from '../src/worker/index'
 
 const routes = ['/api/subscribe']
@@ -318,4 +318,120 @@ test('a missing database binding reports unavailability instead of pretending to
   })
   expect(response.status).toBe(503)
   expect((await response.json()).error).toBeString()
+})
+
+const inviteSubject = 'You are on the Acreline list'
+
+type MailCall = {
+  url: string
+  authorization: string
+  body: { from: string; to: string[]; subject: string; text: string; html: string; reply_to?: string }
+}
+
+// Stands in for Resend so tests can see exactly what would go over the wire.
+function stubResend(status = 200) {
+  const calls: MailCall[] = []
+  const original = globalThis.fetch
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const headers = (init?.headers ?? {}) as Record<string, string>
+    calls.push({
+      url: String(input),
+      authorization: headers.Authorization ?? headers.authorization ?? '',
+      body: JSON.parse(String(init?.body ?? '{}')) as MailCall['body'],
+    })
+    const payload = status === 200 ? { id: 'email_test_123' } : { message: 'sender domain is not verified' }
+    return new Response(JSON.stringify(payload), { status, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  return { calls, restore: () => (globalThis.fetch = original) }
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+const signup = (email: string, env: unknown) =>
+  app.request(
+    `https://example.test${routes[0]}`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) },
+    env as never,
+  )
+
+test('a new signup sends one invite email that links the opt-out on its own origin', async () => {
+  const resend = stubResend()
+  try {
+    const { db } = fakeDb({ changes: 1 })
+    const response = await signup('  Reader@Example.com  ', {
+      DB: db,
+      RESEND_API_KEY: 're_test_key',
+      MAIL_FROM: 'Acreline AI <invites@example.test>',
+      MAIL_REPLY_TO: 'hello@example.test',
+    })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    await settle()
+
+    expect(resend.calls).toHaveLength(1)
+    expect(resend.calls[0].url).toBe('https://api.resend.com/emails')
+    expect(resend.calls[0].authorization).toBe('Bearer re_test_key')
+    expect(resend.calls[0].body.from).toBe('Acreline AI <invites@example.test>')
+    expect(resend.calls[0].body.to).toEqual(['reader@example.com'])
+    expect(resend.calls[0].body.subject).toBe(inviteSubject)
+    expect(resend.calls[0].body.reply_to).toBe('hello@example.test')
+    expect(resend.calls[0].body.html).toContain('href="https://example.test/unsubscribe"')
+    expect(resend.calls[0].body.text).toContain('https://example.test/unsubscribe')
+  } finally {
+    resend.restore()
+  }
+})
+
+test('repeat signups, an unconfigured sender and a Resend failure never mail twice or fail the signup', async () => {
+  const resend = stubResend()
+  const quiet = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    // Already on the list: the insert changes nothing, so nothing is sent.
+    const duplicate = await signup('again@example.com', { DB: fakeDb({ changes: 0 }).db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' })
+    expect(duplicate.status).toBe(200)
+    await settle()
+    expect(resend.calls).toHaveLength(0)
+
+    // No key or no sender: signups keep working and no request is attempted.
+    const unconfigured = await signup('reader@example.com', { DB: fakeDb({ changes: 1 }).db })
+    expect(unconfigured.status).toBe(200)
+    await settle()
+    expect(resend.calls).toHaveLength(0)
+
+    // A provider error is logged, never surfaced to the visitor.
+    const failing = stubResend(500)
+    try {
+      const broken = await signup('reader@example.com', { DB: fakeDb({ changes: 1 }).db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' })
+      expect(broken.status).toBe(200)
+      expect(await broken.json()).toEqual({ ok: true })
+      await settle()
+      expect(failing.calls).toHaveLength(1)
+      expect(quiet).toHaveBeenCalled()
+    } finally {
+      failing.restore()
+    }
+  } finally {
+    quiet.mockRestore()
+    resend.restore()
+  }
+})
+
+test('the invite escapes the address it echoes into the HTML body', async () => {
+  const { inviteEmail } = await import('../src/worker/mail')
+  const { html, text } = inviteEmail('a"<script>@example.com', 'https://example.test')
+  expect(html).not.toContain('<script>')
+  expect(html).toContain('a&quot;&lt;script&gt;@example.com')
+  expect(text).toContain('a"<script>@example.com')
+})
+
+test('the health check reports whether email is configured', async () => {
+  const off = await app.request('https://example.test/api/health', {}, { DB: fakeDb().db } as never)
+  expect(await off.json()).toEqual({ ok: true, database: true, email: false })
+
+  const on = await app.request(
+    'https://example.test/api/health',
+    {},
+    { DB: fakeDb().db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' } as never,
+  )
+  expect(await on.json()).toEqual({ ok: true, database: true, email: true })
 })
