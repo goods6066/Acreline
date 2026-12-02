@@ -1,19 +1,26 @@
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
+import { sendInviteEmail } from './mail'
+
 // The Worker in front of the static site. Add API routes here; everything
 // else falls through to the built assets (single-page-application mode).
 type Env = {
   ASSETS: Fetcher
   DB?: D1Database
   SUBSCRIBERS_TOKEN?: string
+  RESEND_API_KEY?: string
+  MAIL_FROM?: string
+  MAIL_REPLY_TO?: string
 }
 
 const app = new Hono<{ Bindings: Env }>()
 
 app.use('/api/*', bodyLimit({ maxSize: 16 * 1024, onError: (c) => c.json({ error: 'Request is too large.' }, 413) }))
 
-app.get('/api/health', (c) => c.json({ ok: true, database: Boolean(c.env?.DB) }))
+app.get('/api/health', (c) =>
+  c.json({ ok: true, database: Boolean(c.env?.DB), email: Boolean(c.env?.RESEND_API_KEY && c.env?.MAIL_FROM) }),
+)
 
 // The table is created on first write so a fresh D1 database works without a
 // separate migration step. CREATE TABLE IF NOT EXISTS is a no-op afterwards,
@@ -42,9 +49,11 @@ function ensureSchema(db: D1Database) {
   return ready
 }
 
-// Newsletter / waitlist capture. Emails are stored in the DB binding; no mail
-// is sent from the Worker. Duplicate addresses are accepted silently so the
-// response cannot be used to check who is already on the list.
+// Newsletter / waitlist capture. Emails are stored in the DB binding and a new
+// address is sent the invite email the form promises. Duplicate addresses are
+// accepted silently and get no second email, so the response cannot be used to
+// check who is already on the list and a repeat submission cannot be used to
+// mail someone repeatedly.
 app.post('/api/subscribe', async (c) => {
   const body = await c.req.json<{ email?: unknown }>().catch(() => null)
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
@@ -59,11 +68,34 @@ app.post('/api/subscribe', async (c) => {
 
   try {
     await ensureSchema(db)
-    await db
+    const result = await db
       .prepare('INSERT INTO subscribers (email, source, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
       .bind(email, 'landing', new Date().toISOString())
       .run()
-    return c.json({ ok: true })
+
+    // Only a genuinely new row gets an email: a repeat submission is silent,
+    // and sending never blocks or fails the signup.
+    if ((result.meta?.changes ?? 0) > 0) {
+      const sending = sendInviteEmail(c.env, email, new URL(c.req.url).origin)
+        .then((outcome) => {
+          // A skipped send is the normal unconfigured state; a failed one is
+          // worth a log line, and the visitor still sees a saved signup.
+          if (!outcome.sent && outcome.reason !== 'not-configured') {
+            console.error('invite email not sent:', outcome.reason)
+          }
+        })
+        .catch((error: unknown) => {
+          console.error('invite email failed', error)
+        })
+      try {
+        c.executionCtx.waitUntil(sending)
+      } catch {
+        // No execution context (the test harness, or a runtime without one).
+        // The promise is already running, so the signup is not held up either way.
+      }
+    }
+
+    return c.json({ ok: true }, 200, { 'Cache-Control': 'no-store' })
   } catch {
     return c.json({ error: 'We could not save your email. Please try again.' }, 500)
   }

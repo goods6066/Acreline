@@ -25,9 +25,8 @@ bun run build      # dist/client (assets) + dist/saas_landing/index.js (Worker)
   element must be positioned; recolour the edge with `--depth-edge`.
 - `src/worker/index.ts` is the Cloudflare Worker. `/api/subscribe` validates the
   address and writes it to the `subscribers` table in the `DB` D1 database. The
-  table is created on the first signup, so no migration step is needed. No mail
-  is sent from the Worker; the list is there for you to import into your email
-  provider.
+  table is created on the first signup, so no migration step is needed. A new
+  address is also sent the invite email, through Resend (see below).
 
 ## Signups
 
@@ -39,6 +38,30 @@ Local signups live in `.wrangler/state`; inspect them with:
 ```sh
 bunx wrangler d1 execute DB --local --command "select email, created_at from subscribers order by id desc"
 ```
+
+### The invite email
+
+A new address is emailed the message the form promises — one email that
+confirms the signup and says the invite follows when the market opens. It is
+sent from `src/worker/mail.ts` with a plain `fetch` to Resend's HTTP API, so
+there is no SDK and no SMTP. Two bindings switch it on:
+
+| Binding | Value |
+| --- | --- |
+| `RESEND_API_KEY` | A Resend API key. Use a sending-only key restricted to the domain once the domain is verified. |
+| `MAIL_FROM` | The sender, e.g. `Acreline AI <invites@mail.example.com>`. The domain must be verified in Resend. |
+| `MAIL_REPLY_TO` | Optional reply-to address. |
+
+Set them under Sites → Secrets → Production (this project has no plain
+variables UI, and a binding set as a secret is just as readable from `env`).
+`GET /api/health` reports `email: true` once both required bindings are
+present. Until then signups still save and no mail is attempted; a Resend error
+or outage is logged and never turns a saved signup into an error response.
+
+Only a row that was actually inserted triggers a send, so submitting the same
+address again sends nothing. The email links the opt-out to `/unsubscribe` on
+the origin that served the request, and it repeats the site's promise that only
+the address is stored.
 
 ### Opting out
 
