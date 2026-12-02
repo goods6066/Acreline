@@ -10,6 +10,8 @@ import { cta } from '../content'
 
 export function Cta() {
   const [email, setEmail] = useState('')
+  // Hidden from people and from autofill: only a script fills this in.
+  const [company, setCompany] = useState('')
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle')
   const [message, setMessage] = useState('')
 
@@ -20,7 +22,7 @@ export function Cta() {
       const response = await fetch('/api/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, company }),
       })
       const body = (await response.json()) as { error?: string }
       if (!response.ok) throw new Error(body.error ?? 'Something went wrong.')
@@ -62,6 +64,16 @@ export function Cta() {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={cta.placeholder}
                     className="depth relative h-13 min-w-0 rounded-control-lg bg-bg/60 px-5 text-[15px] text-fg placeholder:text-faint backdrop-blur focus:outline-none focus:[--depth-edge:rgb(255_122_69/0.7)] sm:flex-1"
+                  />
+                  <input
+                    type="text"
+                    name="company"
+                    value={company}
+                    onChange={(e) => setCompany(e.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    className="absolute -left-[9999px] top-0 size-0 opacity-0"
                   />
                   <Button size="lg" type="submit" disabled={state === 'sending'}>
                     {cta.button}

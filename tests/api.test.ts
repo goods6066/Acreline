@@ -8,7 +8,18 @@ type Row = { id: number; email: string; source: string; created_at: string }
 
 // Minimal stand-in for a D1 binding: records statements so tests can check the
 // SQL the Worker runs without needing workerd or a real database.
-function fakeDb({ changes = 1, fail = false, rows = [] }: { changes?: number; fail?: boolean; rows?: Row[] } = {}) {
+function fakeDb({
+  changes = 1,
+  fail = false,
+  rows = [],
+  respond,
+}: {
+  changes?: number
+  fail?: boolean
+  rows?: Row[]
+  // Answer a query by its SQL, for tests about the limiter and the backfill.
+  respond?: (sql: string) => Record<string, unknown>[] | undefined
+} = {}) {
   const statements: Recorded[] = []
   const db = {
     prepare(sql: string) {
@@ -23,9 +34,14 @@ function fakeDb({ changes = 1, fail = false, rows = [] }: { changes?: number; fa
             all: async () => {
               if (fail) throw new Error('database unavailable')
               statements.push({ sql, params })
-              return { success: true, results: rows }
+              return { success: true, results: respond?.(sql) ?? rows }
             },
           }
+        },
+        all: async () => {
+          if (fail) throw new Error('database unavailable')
+          statements.push({ sql, params: [] })
+          return { success: true, results: respond?.(sql) ?? rows }
         },
         run: async () => {
           if (fail) throw new Error('database unavailable')
@@ -84,8 +100,8 @@ test('a valid address is stored once, lowercased, and the table is created only 
   const second = await request('reader@example.com')
   expect(second.status).toBe(200)
 
-  const seeds = statements.filter((s) => s.sql.trimStart().startsWith('CREATE TABLE'))
-  const inserts = statements.filter((s) => s.sql.trimStart().startsWith('INSERT INTO'))
+  const seeds = statements.filter((s) => s.sql.trimStart().startsWith('CREATE TABLE IF NOT EXISTS subscribers'))
+  const inserts = statements.filter((s) => s.sql.trimStart().startsWith('INSERT INTO subscribers'))
   expect(seeds).toHaveLength(1)
   expect(inserts).toHaveLength(2)
   expect(inserts[0].params[0]).toBe('reader@example.com')
@@ -434,4 +450,185 @@ test('the health check reports whether email is configured', async () => {
     { DB: fakeDb().db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' } as never,
   )
   expect(await on.json()).toEqual({ ok: true, database: true, email: true })
+})
+
+// The honeypot and the limiter both look at the request, so these posts carry a
+// connection IP the way Cloudflare would.
+const signupFrom = (body: unknown, env: unknown, ip = '203.0.113.9') =>
+  app.request(
+    `https://example.test${routes[0]}`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip },
+      body: JSON.stringify(body),
+    },
+    env as never,
+  )
+
+test('the hidden honeypot field swallows a bot without storing or mailing anything', async () => {
+  const resend = stubResend()
+  try {
+    const { db, statements } = fakeDb({ changes: 1 })
+    const response = await signupFrom(
+      { email: 'bot@example.com', company: 'Acme Bot Company' },
+      { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    await settle()
+    expect(statements).toHaveLength(0)
+    expect(resend.calls).toHaveLength(0)
+  } finally {
+    resend.restore()
+  }
+})
+
+test('one connection cannot mint more signups than the hourly limit', async () => {
+  const { SIGNUP_LIMIT, windowStart } = await import('../src/worker/limits')
+  const resend = stubResend()
+  const { db, statements } = fakeDb({
+    changes: 1,
+    respond: (sql) => (sql.includes('FROM signup_attempts') ? [{ window_start: windowStart(), count: SIGNUP_LIMIT }] : undefined),
+  })
+  try {
+    const response = await signupFrom(
+      { email: 'reader@example.com' },
+      { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' },
+    )
+    expect(response.status).toBe(429)
+    expect(response.headers.get('retry-after')).toBe('3600')
+    expect((await response.json()).error).toBeString()
+    await settle()
+    expect(statements.some((s) => s.sql.includes('INSERT INTO subscribers'))).toBe(false)
+    expect(resend.calls).toHaveLength(0)
+  } finally {
+    resend.restore()
+  }
+})
+
+test('a connection under the limit is counted before its address is stored', async () => {
+  const { db, statements } = fakeDb({ changes: 1 })
+  const response = await signupFrom({ email: 'reader@example.com', company: '' }, { DB: db })
+  expect(response.status).toBe(200)
+  expect(statements.some((s) => s.sql.includes('INSERT INTO signup_attempts'))).toBe(true)
+  expect(statements.some((s) => s.sql.includes('INSERT INTO subscribers'))).toBe(true)
+})
+
+test('an address whose invite went out is marked so the backfill skips it', async () => {
+  const resend = stubResend()
+  const { db, statements } = fakeDb({ changes: 1 })
+  try {
+    await signupFrom({ email: 'reader@example.com' }, { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(statements.some((s) => s.sql.startsWith('UPDATE subscribers SET invited_at = ?'))).toBe(true)
+  } finally {
+    resend.restore()
+  }
+})
+
+const inviteUrl = 'https://example.test/api/subscribers/invite'
+const ownerEnv = { SUBSCRIBERS_TOKEN: exportToken }
+const mailEnv = { RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' }
+const inviteRequest = (body: unknown, env: unknown) =>
+  app.request(
+    inviteUrl,
+    {
+      method: 'POST',
+      headers: { authorization: `Bearer ${exportToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    env as never,
+  )
+
+const pendingRows = [
+  { id: 3, email: 'early@example.com' },
+  { id: 4, email: 'earlier@example.com' },
+]
+
+test('the backfill needs the owner token and a configured sender', async () => {
+  const { db } = fakeDb()
+  const noToken = await inviteRequest({}, { DB: db })
+  expect(noToken.status).toBe(503)
+
+  const wrongToken = await app.request(
+    inviteUrl,
+    { method: 'POST', headers: { authorization: 'Bearer nope', 'Content-Type': 'application/json' }, body: '{}' },
+    { DB: db, ...ownerEnv } as never,
+  )
+  expect(wrongToken.status).toBe(401)
+
+  const unconfigured = await inviteRequest({}, { DB: db, ...ownerEnv })
+  expect(unconfigured.status).toBe(503)
+  expect((await unconfigured.json()).error).toBeString()
+})
+
+test('a dry run lists who is pending, clamps the batch and sends nothing', async () => {
+  const resend = stubResend()
+  const { db, statements } = fakeDb({
+    respond: (sql) => {
+      if (sql.includes('invited_at IS NULL') && sql.includes('LIMIT')) return pendingRows
+      if (sql.startsWith('SELECT COUNT')) return [{ pending: 7 }]
+      return undefined
+    },
+  })
+  try {
+    const response = await inviteRequest({ dryRun: true, limit: 999 }, { DB: db, ...ownerEnv, ...mailEnv })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      dryRun: true,
+      wouldSend: 2,
+      remaining: 7,
+      emails: ['early@example.com', 'earlier@example.com'],
+    })
+    await settle()
+    expect(resend.calls).toHaveLength(0)
+    expect(statements.some((s) => s.sql.startsWith('UPDATE'))).toBe(false)
+    const batch = statements.find((s) => s.sql.includes('invited_at IS NULL') && s.sql.includes('LIMIT'))
+    expect(batch?.params[0]).toBe(100)
+  } finally {
+    resend.restore()
+  }
+})
+
+test('the backfill mails each pending row once and marks it invited', async () => {
+  const resend = stubResend()
+  const { db, statements } = fakeDb({
+    changes: 1,
+    respond: (sql) => {
+      if (sql.includes('invited_at IS NULL') && sql.includes('LIMIT')) return pendingRows
+      if (sql.startsWith('SELECT COUNT')) return [{ pending: 0 }]
+      return undefined
+    },
+  })
+  try {
+    const response = await inviteRequest({}, { DB: db, ...ownerEnv, ...mailEnv })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true, sent: 2, failed: 0, failures: [], remaining: 0 })
+    expect(resend.calls.map((call) => call.body.to[0])).toEqual(['early@example.com', 'earlier@example.com'])
+    expect(statements.filter((s) => s.sql.includes('WHERE id = ? AND invited_at IS NULL'))).toHaveLength(2)
+  } finally {
+    resend.restore()
+  }
+})
+
+test('a failed send is put back so the next batch retries it', async () => {
+  const resend = stubResend(500)
+  const quiet = spyOn(console, 'error').mockImplementation(() => {})
+  const { db, statements } = fakeDb({
+    changes: 1,
+    respond: (sql) => {
+      if (sql.includes('invited_at IS NULL') && sql.includes('LIMIT')) return [pendingRows[0]]
+      if (sql.startsWith('SELECT COUNT')) return [{ pending: 1 }]
+      return undefined
+    },
+  })
+  try {
+    const response = await inviteRequest({}, { DB: db, ...ownerEnv, ...mailEnv })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ ok: true, sent: 0, failed: 1, remaining: 1 })
+    expect(statements.some((s) => s.sql === 'UPDATE subscribers SET invited_at = NULL WHERE id = ?')).toBe(true)
+  } finally {
+    quiet.mockRestore()
+    resend.restore()
+  }
 })

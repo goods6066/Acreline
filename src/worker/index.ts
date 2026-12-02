@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
 import { sendInviteEmail } from './mail'
+import { clientIp, takeSignupSlot } from './limits'
 
 // The Worker in front of the static site. Add API routes here; everything
 // else falls through to the built assets (single-page-application mode).
@@ -36,10 +37,26 @@ function ensureSchema(db: D1Database) {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           email TEXT NOT NULL UNIQUE,
           source TEXT NOT NULL DEFAULT 'landing',
-          created_at TEXT NOT NULL
+          created_at TEXT NOT NULL,
+          invited_at TEXT
         )`,
       )
       .run()
+      .then(() => db.prepare(
+        `CREATE TABLE IF NOT EXISTS signup_attempts (
+          ip TEXT PRIMARY KEY,
+          window_start TEXT NOT NULL,
+          count INTEGER NOT NULL
+        )`,
+      ).run())
+      // Databases created before the invite email existed have no invited_at
+      // column; add it in place. A database made above already has one, so the
+      // duplicate-column error is the expected outcome and is swallowed.
+      .then(() =>
+        db.prepare('ALTER TABLE subscribers ADD COLUMN invited_at TEXT').run().catch((error: unknown) => {
+          if (!/duplicate column/i.test(String(error))) throw error
+        }),
+      )
       .catch((error: unknown) => {
         schemas.delete(db)
         throw error
@@ -55,10 +72,16 @@ function ensureSchema(db: D1Database) {
 // check who is already on the list and a repeat submission cannot be used to
 // mail someone repeatedly.
 app.post('/api/subscribe', async (c) => {
-  const body = await c.req.json<{ email?: unknown }>().catch(() => null)
+  const body = await c.req.json<{ email?: unknown; company?: unknown }>().catch(() => null)
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
+  // Hidden field in the form: no person fills it, so a filled one is a script.
+  // It gets the normal success reply and nothing is stored or sent.
+  const trap = typeof body?.company === 'string' ? body.company.trim() : ''
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return c.json({ error: 'Enter a valid email address.' }, 400)
+  }
+  if (trap) {
+    return c.json({ ok: true })
   }
 
   const db = c.env?.DB
@@ -68,6 +91,15 @@ app.post('/api/subscribe', async (c) => {
 
   try {
     await ensureSchema(db)
+
+    const slot = await takeSignupSlot(db, clientIp(c.req.raw.headers))
+    if (!slot.allowed) {
+      return c.json({ error: 'Too many signups from this connection. Try again later.' }, 429, {
+        'Retry-After': '3600',
+        'Cache-Control': 'no-store',
+      })
+    }
+
     const result = await db
       .prepare('INSERT INTO subscribers (email, source, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
       .bind(email, 'landing', new Date().toISOString())
@@ -77,10 +109,19 @@ app.post('/api/subscribe', async (c) => {
     // and sending never blocks or fails the signup.
     if ((result.meta?.changes ?? 0) > 0) {
       const sending = sendInviteEmail(c.env, email, new URL(c.req.url).origin)
-        .then((outcome) => {
+        .then(async (outcome) => {
+          if (outcome.sent) {
+            // Recorded so the owner backfill never mails this address again.
+            await db
+              .prepare('UPDATE subscribers SET invited_at = ? WHERE email = ?')
+              .bind(new Date().toISOString(), email)
+              .run()
+              .catch(() => {})
+            return
+          }
           // A skipped send is the normal unconfigured state; a failed one is
           // worth a log line, and the visitor still sees a saved signup.
-          if (!outcome.sent && outcome.reason !== 'not-configured') {
+          if (outcome.reason !== 'not-configured') {
             console.error('invite email not sent:', outcome.reason)
           }
         })
@@ -225,6 +266,90 @@ app.delete('/api/subscribers', async (c) => {
     return c.json({ ok: true, deleted }, 200, { 'Cache-Control': 'no-store' })
   } catch {
     return c.json({ error: 'Could not remove that address.' }, 500)
+  }
+})
+
+// Owner-only backfill for everyone who signed up before the invite email
+// existed. Each row is claimed (invited_at set) before it is mailed, so two
+// calls cannot mail the same person, and a failed send is put back for the next
+// call. The batch cap keeps one call inside the provider's daily quota.
+const INVITE_BATCH_DEFAULT = 20
+const INVITE_BATCH_MAX = 100
+
+app.post('/api/subscribers/invite', async (c) => {
+  const blocked = await denied(c)
+  if (blocked) return blocked
+
+  if (!c.env?.RESEND_API_KEY || !c.env?.MAIL_FROM) {
+    return c.json({ error: 'Email is not configured. Add RESEND_API_KEY and MAIL_FROM.' }, 503)
+  }
+
+  const db = c.env?.DB
+  if (!db) {
+    return c.json({ error: 'The database is unavailable.' }, 503)
+  }
+
+  const body = await c.req.json<{ limit?: unknown; dryRun?: unknown }>().catch(() => null)
+  const rawLimit = body?.limit
+  const requested = typeof rawLimit === 'number' && Number.isFinite(rawLimit) ? Math.floor(rawLimit) : INVITE_BATCH_DEFAULT
+  const limit = Math.min(Math.max(requested, 1), INVITE_BATCH_MAX)
+  const dryRun = body?.dryRun === true
+
+  try {
+    await ensureSchema(db)
+    const pending = await db
+      .prepare('SELECT id, email FROM subscribers WHERE invited_at IS NULL ORDER BY id LIMIT ?')
+      .bind(limit)
+      .all<{ id: number; email: string }>()
+
+    const countPending = async () => {
+      const { results } = await db
+        .prepare('SELECT COUNT(*) AS pending FROM subscribers WHERE invited_at IS NULL')
+        .all<{ pending: number }>()
+      return results[0]?.pending ?? 0
+    }
+
+    if (dryRun) {
+      return c.json(
+        {
+          dryRun: true,
+          wouldSend: pending.results.length,
+          remaining: await countPending(),
+          emails: pending.results.map((row) => row.email),
+        },
+        200,
+        { 'Cache-Control': 'no-store' },
+      )
+    }
+
+    const origin = new URL(c.req.url).origin
+    const claimedAt = new Date().toISOString()
+    let sent = 0
+    const failures: { email: string; reason?: string }[] = []
+
+    for (const row of pending.results) {
+      const claim = await db
+        .prepare('UPDATE subscribers SET invited_at = ? WHERE id = ? AND invited_at IS NULL')
+        .bind(claimedAt, row.id)
+        .run()
+      if ((claim.meta?.changes ?? 0) === 0) continue
+
+      const outcome = await sendInviteEmail(c.env, row.email, origin)
+      if (outcome.sent) {
+        sent += 1
+      } else {
+        await db.prepare('UPDATE subscribers SET invited_at = NULL WHERE id = ?').bind(row.id).run()
+        failures.push({ email: row.email, reason: outcome.reason })
+      }
+    }
+
+    return c.json(
+      { ok: true, sent, failed: failures.length, failures, remaining: await countPending() },
+      200,
+      { 'Cache-Control': 'no-store' },
+    )
+  } catch {
+    return c.json({ error: 'Could not send the invites.' }, 500)
   }
 })
 
