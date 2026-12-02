@@ -63,6 +63,41 @@ address again sends nothing. The email links the opt-out to `/unsubscribe` on
 the origin that served the request, and it repeats the site's promise that only
 the address is stored.
 
+### Inviting the list you already have
+
+Signups from before the email existed have no `invited_at`, so the owner route
+takes them in batches:
+
+```sh
+TOKEN=...   # the value saved under Sites → Secrets
+
+# who would be mailed, and how many are left
+curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"dryRun":true}' https://acreline-ai.freebuff.site/api/subscribers/invite
+
+# mail the next batch (default 20, at most 100 per call)
+curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"limit":50}' https://acreline-ai.freebuff.site/api/subscribers/invite
+# {"ok":true,"sent":50,"failed":0,"failures":[],"remaining":0}
+```
+
+Each row is claimed before it is mailed, so two calls cannot mail the same
+address, and a failed send is put back to be retried by the next call. The route
+answers `503` until email is configured, so a batch never silently does nothing.
+Repeat it until `remaining` is `0`; the cap is there because the free Resend plan
+allows 100 emails a day.
+
+### Keeping the form honest
+
+Two guards sit in front of the public form, both cheap:
+
+- **Honeypot.** The form carries a hidden `company` field. A submission with it
+  filled gets the ordinary `{"ok":true}` and is not stored or mailed.
+- **Per-IP limit.** `src/worker/limits.ts` allows 5 signups an hour per
+  connection, counted in D1 (`signup_attempts`) so it survives isolates and
+  deployments. Over the limit answers `429` with `Retry-After`. It slows a
+  single script; it is not a defence against many addresses.
+
 ### Opting out
 
 The page promises people can opt out any time, so every subscriber can do it
