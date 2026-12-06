@@ -43,7 +43,7 @@ export function inviteEmail(email: string, origin: string) {
 
 You are on the list as ${email}. Your invite follows as soon as your market opens — one email, nothing before it.
 
-Pro is free when it does: all 44 agents, every deal type and autopilot seller outreach, with no card and no trial.
+Starter is free forever, and Pro is $39.99 a month when your invite lands: all 44 agents, every deal type and autopilot seller outreach.
 
 ${origin}
 
@@ -63,7 +63,7 @@ You are getting this because you asked for an invite at ${origin}. We store only
     <p style="margin:0 0 10px;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#ff7a45;">Acreline AI</p>
     <h1 style="margin:0 0 16px;font-size:26px;line-height:1.2;letter-spacing:-0.02em;">You are on the list.</h1>
     <p style="margin:0 0 16px;color:#a9a29b;">Thanks for asking for an invite. <span style="color:#f5f2ef;">${safeEmail}</span> is on the list, and your invite follows as soon as your market opens — one email, nothing before it.</p>
-    <p style="margin:0 0 24px;color:#a9a29b;">Pro is free when it does: all 44 agents, every deal type and autopilot seller outreach, with no card and no trial.</p>
+    <p style="margin:0 0 24px;color:#a9a29b;">Starter is free forever, and Pro is $39.99 a month when your invite lands: all 44 agents, every deal type and autopilot seller outreach.</p>
     <p style="margin:0 0 24px;"><a href="${safeOrigin}" style="display:inline-block;padding:12px 20px;border-radius:14px;background:#ff7a45;color:#170c06;font-weight:600;text-decoration:none;">See what Pro includes</a></p>
     <p style="margin:0;font-size:13px;color:#7d766f;">You are getting this because you asked for an invite at ${safeOrigin}. We store only this email address, and you can <a href="${unsubscribe}" style="color:#a9a29b;">delete it at any time</a>.</p>
   </div>

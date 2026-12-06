@@ -17,19 +17,19 @@ export const nav = {
 }
 
 export const hero = {
-  badge: 'Pro is free — every agent unlocked',
+  badge: 'Start free — go Pro for $39.99/month',
   title: ['The AI that finds and', 'closes your next deal'],
   highlight: 'closes',
   description:
     '44 AI agents scan county records, auctions and off-market listings, underwrite every property in seconds, and handle the seller outreach — so you can buy below market without the spreadsheets.',
   primary: { label: 'Browse the deal feed', href: '#deals' },
   secondary: { label: 'See how it works', href: '#how' },
-  footnote: 'Pro is free forever. No card, no trial, no unlock fee.',
+  footnote: 'Starter is free forever. Pro is $39.99 a month, and no card is needed to start.',
 }
 
 export const proStrip = {
-  label: 'Pro is free',
-  text: 'All 44 agents, every deal type, autopilot outreach — $0 per month, permanently.',
+  label: 'Pro · $39.99/month',
+  text: 'Starter is free forever. Pro adds all 44 agents, every deal type and autopilot outreach for $39.99 a month.',
   cta: { label: 'See what is included', href: '#pricing' },
 }
 
@@ -203,9 +203,9 @@ export const metrics = [
 
 export const pricing = {
   eyebrow: 'Pricing',
-  title: 'Pro is free. Permanently.',
-  description: 'The full AI platform costs $0. The only paid option is done-with-you coaching, for people who want it.',
-  note: 'No card required. No trial countdown. No feature held back behind an upgrade.',
+  title: 'Free to start. $39.99 to go Pro.',
+  description: 'Starter costs nothing and stays free. Pro is $39.99 a month with every agent and every deal type. Operator is custom, for people who want a coach beside them.',
+  note: 'No card to start. Cancel Pro any time.',
   tiers: [
     {
       name: 'Starter',
@@ -227,12 +227,12 @@ export const pricing = {
     },
     {
       name: 'Pro',
-      price: '$0',
-      priceNote: 'free forever',
-      description: 'The whole platform: every agent, every deal type, no limits worth worrying about.',
+      price: '$39.99',
+      priceNote: 'per month',
+      description: 'The whole platform: every agent, every deal type, autopilot outreach.',
       cta: 'Get early access',
       popular: true,
-      badge: 'Free, not a trial',
+      badge: 'Most popular',
       features: [
         'Everything in Starter, unlocked',
         'All 44 AI agents',
@@ -254,7 +254,7 @@ export const pricing = {
       description: 'Optional hand-holding: a coach, a lender network and a team that closes with you.',
       cta: 'Talk to us',
       features: [
-        'Everything in Pro — still $0',
+        'Everything in Pro, included',
         '1-on-1 coaching matched to your strategy',
         'Lending network (DSCR, hard money, private money)',
         'Custom market and zip-code build',
@@ -271,8 +271,8 @@ export const faq = {
   title: 'Questions, answered',
   items: [
     {
-      q: 'Is Pro really free, or is this a trial?',
-      a: 'Pro is $0 forever. There is no card, no trial countdown and no upgrade prompt to unlock the agents. The only paid option is Operator, which is optional coaching and closing support for people who want a team beside them.',
+      q: 'What does Pro cost?',
+      a: 'Pro is $39.99 a month. Starter stays free forever — no card, no trial countdown — and you can move up to Pro whenever you want every agent. Operator is custom pricing for coaching and closing support.',
     },
     {
       q: 'Do I need money or experience to start?',
@@ -302,7 +302,7 @@ export const faq = {
 }
 
 export const cta = {
-  title: 'Start with Pro. Pay nothing.',
+  title: 'Start free. Go Pro when it pays.',
   description: 'Leave your email and we will send your invite as soon as your market opens.',
   placeholder: 'you@example.com',
   button: 'Request early access',
@@ -315,7 +315,7 @@ export const cta = {
 }
 
 export const footer = {
-  blurb: 'AI deal sourcing for real estate investors. Pro is free, forever.',
+  blurb: 'AI deal sourcing for real estate investors. Starter is free; Pro is $39.99 a month.',
   columns: [
     { title: 'Product', links: ['Deal feed', 'Underwriting', 'Autopilot', 'Pricing', 'Changelog'] },
     { title: 'Company', links: ['About', 'Blog', 'Careers', 'Contact'] },

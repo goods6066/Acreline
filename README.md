@@ -84,19 +84,37 @@ curl -sS -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application
 Each row is claimed before it is mailed, so two calls cannot mail the same
 address, and a failed send is put back to be retried by the next call. The route
 answers `503` until email is configured, so a batch never silently does nothing.
-Repeat it until `remaining` is `0`; the cap is there because the free Resend plan
-allows 100 emails a day.
+
+The batch is also clamped to what is left of a single global daily cap, which
+`dryRun` reports as `dailyRemaining`. Repeat the call until `remaining` is `0`;
+when the day's allowance is spent the route answers `429` with a `Retry-After`
+countdown to the next midnight UTC.
 
 ### Keeping the form honest
 
-Two guards sit in front of the public form, both cheap:
+Three guards sit in front of the public form, all cheap:
 
-- **Honeypot.** The form carries a hidden `company` field. A submission with it
-  filled gets the ordinary `{"ok":true}` and is not stored or mailed.
+- **Honeypot.** The form carries a hidden `acrel_ref` field no person can
+  reach: offscreen, out of the tab order, out of the accessibility tree, and
+  marked with the ignore attributes autofill and password managers honour
+  (`autocomplete="off"`, `data-1p-ignore`, `data-lpignore`, `data-form-type`).
+  A submission with it filled is stored with `source = 'landing-honeypot'` and
+  never mailed — so an autofill false positive cannot silently lose a real
+  address, and a script cannot use the form to mail one. The backfill skips
+  those rows; look at them in the export and either delete them or mail by hand.
+  If the same address later arrives cleanly, the row is promoted to normal.
 - **Per-IP limit.** `src/worker/limits.ts` allows 5 signups an hour per
   connection, counted in D1 (`signup_attempts`) so it survives isolates and
   deployments. Over the limit answers `429` with `Retry-After`. It slows a
   single script; it is not a defence against many addresses.
+- **Daily cap.** `src/worker/quota.ts` keeps one counter per UTC day in
+  `mail_quota`, and every invite takes a slot from it before it is sent — the
+  signup path and the owner backfill share that one budget. Taking a slot is a
+  single atomic `INSERT … ON CONFLICT … WHERE sent + excluded.sent <= ?`, so
+  concurrent isolates cannot overshoot `INVITE_DAILY_CAP` (100, the free Resend
+  plan's daily allowance). A failed send gives its slot back, so the cap counts
+  deliveries rather than attempts. When the day is full a signup still succeeds
+  and simply gets no mail.
 
 ### Opting out
 
