@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 
 import { sendInviteEmail } from './mail'
 import { clientIp, takeSignupSlot } from './limits'
+import { remainingInvites, reserveInvites, releaseInvites, secondsUntilReset } from './quota'
 
 // The Worker in front of the static site. Add API routes here; everything
 // else falls through to the built assets (single-page-application mode).
@@ -49,6 +50,13 @@ function ensureSchema(db: D1Database) {
           count INTEGER NOT NULL
         )`,
       ).run())
+      // One row per UTC day: the global ceiling on invite emails (quota.ts).
+      .then(() => db.prepare(
+        `CREATE TABLE IF NOT EXISTS mail_quota (
+          day TEXT PRIMARY KEY,
+          sent INTEGER NOT NULL
+        )`,
+      ).run())
       // Databases created before the invite email existed have no invited_at
       // column; add it in place. A database made above already has one, so the
       // duplicate-column error is the expected outcome and is swallowed.
@@ -66,22 +74,25 @@ function ensureSchema(db: D1Database) {
   return ready
 }
 
+// Addresses the honeypot caught keep their own source: visible in the owner's
+// export, never mailed by a signup or the backfill, and promoted to a normal
+// row if the same address later arrives cleanly.
+const HONEYPOT_SOURCE = 'landing-honeypot'
+
 // Newsletter / waitlist capture. Emails are stored in the DB binding and a new
 // address is sent the invite email the form promises. Duplicate addresses are
 // accepted silently and get no second email, so the response cannot be used to
 // check who is already on the list and a repeat submission cannot be used to
 // mail someone repeatedly.
 app.post('/api/subscribe', async (c) => {
-  const body = await c.req.json<{ email?: unknown; company?: unknown }>().catch(() => null)
+  const body = await c.req.json<{ email?: unknown; acrel_ref?: unknown; company?: unknown }>().catch(() => null)
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : ''
-  // Hidden field in the form: no person fills it, so a filled one is a script.
-  // It gets the normal success reply and nothing is stored or sent.
-  const trap = typeof body?.company === 'string' ? body.company.trim() : ''
+  // The hidden field no person can reach. `company` is what the first version
+  // used and is still read, so a cached page keeps the protection it had.
+  const trap =
+    [body?.acrel_ref, body?.company].find((value): value is string => typeof value === 'string' && value.trim() !== '') ?? ''
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return c.json({ error: 'Enter a valid email address.' }, 400)
-  }
-  if (trap) {
-    return c.json({ ok: true })
   }
 
   const db = c.env?.DB
@@ -101,15 +112,29 @@ app.post('/api/subscribe', async (c) => {
     }
 
     const result = await db
-      .prepare('INSERT INTO subscribers (email, source, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO NOTHING')
-      .bind(email, 'landing', new Date().toISOString())
+      .prepare(
+        // A flagged row left by the honeypot is promoted when the same address
+        // arrives cleanly, so a bot planting an address can never keep its
+        // owner from being mailed. A real duplicate still changes nothing.
+        `INSERT INTO subscribers (email, source, created_at) VALUES (?, ?, ?)
+         ON CONFLICT(email) DO UPDATE SET source = excluded.source
+           WHERE subscribers.source = ? AND excluded.source = 'landing'`,
+      )
+      .bind(email, trap ? HONEYPOT_SOURCE : 'landing', new Date().toISOString(), HONEYPOT_SOURCE)
       .run()
 
     // Only a genuinely new row gets an email: a repeat submission is silent,
-    // and sending never blocks or fails the signup.
-    if ((result.meta?.changes ?? 0) > 0) {
-      const sending = sendInviteEmail(c.env, email, new URL(c.req.url).origin)
-        .then(async (outcome) => {
+    // and sending never blocks or fails the signup. A honeypot hit is stored
+    // but never mailed, so an autofill false positive keeps the address while
+    // a script gets nothing from the form.
+    if ((result.meta?.changes ?? 0) > 0 && !trap && c.env?.RESEND_API_KEY && c.env?.MAIL_FROM) {
+      const sending = reserveInvites(db, 1)
+        .then(async (granted) => {
+          if (!granted) {
+            console.error('invite email skipped: the daily cap is reached')
+            return
+          }
+          const outcome = await sendInviteEmail(c.env, email, new URL(c.req.url).origin)
           if (outcome.sent) {
             // Recorded so the owner backfill never mails this address again.
             await db
@@ -120,7 +145,9 @@ app.post('/api/subscribe', async (c) => {
             return
           }
           // A skipped send is the normal unconfigured state; a failed one is
-          // worth a log line, and the visitor still sees a saved signup.
+          // worth a log line and gives its slot back to the daily cap. The
+          // visitor still sees a saved signup either way.
+          await releaseInvites(db, 1).catch(() => {})
           if (outcome.reason !== 'not-configured') {
             console.error('invite email not sent:', outcome.reason)
           }
@@ -272,7 +299,8 @@ app.delete('/api/subscribers', async (c) => {
 // Owner-only backfill for everyone who signed up before the invite email
 // existed. Each row is claimed (invited_at set) before it is mailed, so two
 // calls cannot mail the same person, and a failed send is put back for the next
-// call. The batch cap keeps one call inside the provider's daily quota.
+// call. A batch is also clamped to what is left of the global daily cap, which
+// is what stops the form and the backfill together from spending the quota.
 const INVITE_BATCH_DEFAULT = 20
 const INVITE_BATCH_MAX = 100
 
@@ -297,14 +325,19 @@ app.post('/api/subscribers/invite', async (c) => {
 
   try {
     await ensureSchema(db)
-    const pending = await db
-      .prepare('SELECT id, email FROM subscribers WHERE invited_at IS NULL ORDER BY id LIMIT ?')
-      .bind(limit)
-      .all<{ id: number; email: string }>()
+    // Honeypot rows are not pending: the form could not vouch for them.
+    const pendingSql = 'SELECT id, email FROM subscribers WHERE invited_at IS NULL AND source <> ? ORDER BY id LIMIT ?'
+    const dailyRemaining = await remainingInvites(db)
+    const batch = Math.min(limit, dailyRemaining)
+    const pending =
+      batch > 0
+        ? await db.prepare(pendingSql).bind(HONEYPOT_SOURCE, batch).all<{ id: number; email: string }>()
+        : { results: [] as { id: number; email: string }[] }
 
     const countPending = async () => {
       const { results } = await db
-        .prepare('SELECT COUNT(*) AS pending FROM subscribers WHERE invited_at IS NULL')
+        .prepare('SELECT COUNT(*) AS pending FROM subscribers WHERE invited_at IS NULL AND source <> ?')
+        .bind(HONEYPOT_SOURCE)
         .all<{ pending: number }>()
       return results[0]?.pending ?? 0
     }
@@ -315,6 +348,7 @@ app.post('/api/subscribers/invite', async (c) => {
           dryRun: true,
           wouldSend: pending.results.length,
           remaining: await countPending(),
+          dailyRemaining,
           emails: pending.results.map((row) => row.email),
         },
         200,
@@ -322,23 +356,47 @@ app.post('/api/subscribers/invite', async (c) => {
       )
     }
 
+    const capReached = (remaining: number) =>
+      c.json(
+        { error: 'The daily email cap is reached. Try again after 00:00 UTC.', dailyRemaining: 0, remaining },
+        429,
+        { 'Retry-After': String(secondsUntilReset()), 'Cache-Control': 'no-store' },
+      )
+
+    if (pending.results.length === 0) {
+      // Nothing to claim: the list is done, or the day's allowance is spent.
+      const remaining = await countPending()
+      if (remaining > 0) return capReached(remaining)
+      return c.json({ ok: true, sent: 0, failed: 0, failures: [], remaining: 0 }, 200, { 'Cache-Control': 'no-store' })
+    }
+
+    // The reservation is the real gate: it is one atomic statement, so two
+    // isolates cannot both spend the last slots of the day.
+    const granted = await reserveInvites(db, pending.results.length)
+    if (granted === 0) return capReached(await countPending())
+
     const origin = new URL(c.req.url).origin
     const claimedAt = new Date().toISOString()
     let sent = 0
     const failures: { email: string; reason?: string }[] = []
 
-    for (const row of pending.results) {
+    for (const row of pending.results.slice(0, granted)) {
       const claim = await db
         .prepare('UPDATE subscribers SET invited_at = ? WHERE id = ? AND invited_at IS NULL')
         .bind(claimedAt, row.id)
         .run()
-      if ((claim.meta?.changes ?? 0) === 0) continue
+      if ((claim.meta?.changes ?? 0) === 0) {
+        // Someone else claimed it, so its slot goes back.
+        await releaseInvites(db, 1).catch(() => {})
+        continue
+      }
 
       const outcome = await sendInviteEmail(c.env, row.email, origin)
       if (outcome.sent) {
         sent += 1
       } else {
         await db.prepare('UPDATE subscribers SET invited_at = NULL WHERE id = ?').bind(row.id).run()
+        await releaseInvites(db, 1).catch(() => {})
         failures.push({ email: row.email, reason: outcome.reason })
       }
     }

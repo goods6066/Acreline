@@ -465,7 +465,29 @@ const signupFrom = (body: unknown, env: unknown, ip = '203.0.113.9') =>
     env as never,
   )
 
-test('the hidden honeypot field swallows a bot without storing or mailing anything', async () => {
+test('the hidden honeypot field stores the address flagged and mails nothing', async () => {
+  const resend = stubResend()
+  try {
+    const { db, statements } = fakeDb({ changes: 1 })
+    const response = await signupFrom(
+      { email: 'bot@example.com', acrel_ref: 'Acme Bot Company' },
+      { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    await settle()
+    const inserts = statements.filter((s) => s.sql.startsWith('INSERT INTO subscribers'))
+    expect(inserts).toHaveLength(1)
+    expect(inserts[0].params[1]).toBe('landing-honeypot')
+    // A flagged row must not spend a slot of the day's mail allowance either.
+    expect(statements.some((s) => s.sql.includes('INSERT INTO mail_quota'))).toBe(false)
+    expect(resend.calls).toHaveLength(0)
+  } finally {
+    resend.restore()
+  }
+})
+
+test('the earlier honeypot field name still flags a cached page', async () => {
   const resend = stubResend()
   try {
     const { db, statements } = fakeDb({ changes: 1 })
@@ -474,9 +496,8 @@ test('the hidden honeypot field swallows a bot without storing or mailing anythi
       { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' },
     )
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ ok: true })
     await settle()
-    expect(statements).toHaveLength(0)
+    expect(statements.some((s) => s.sql.includes('INSERT INTO subscribers') && s.params[1] === 'landing-honeypot')).toBe(true)
     expect(resend.calls).toHaveLength(0)
   } finally {
     resend.restore()
@@ -521,7 +542,36 @@ test('an address whose invite went out is marked so the backfill skips it', asyn
     await signupFrom({ email: 'reader@example.com' }, { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' })
     await new Promise((resolve) => setTimeout(resolve, 5))
     expect(statements.some((s) => s.sql.startsWith('UPDATE subscribers SET invited_at = ?'))).toBe(true)
+    // The send drew one slot from the global daily counter.
+    expect(statements.some((s) => s.sql.includes('INSERT INTO mail_quota'))).toBe(true)
+    expect(statements.some((s) => s.sql.includes('UPDATE mail_quota'))).toBe(false)
   } finally {
+    resend.restore()
+  }
+})
+
+test('the daily cap stops signup mail without failing the signup', async () => {
+  const { INVITE_DAILY_CAP } = await import('../src/worker/quota')
+  const resend = stubResend()
+  const quiet = spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const { db, statements } = fakeDb({
+      changes: 1,
+      respond: (sql) => (sql.startsWith('SELECT sent FROM mail_quota') ? [{ sent: INVITE_DAILY_CAP }] : undefined),
+    })
+    const response = await signupFrom(
+      { email: 'reader@example.com' },
+      { DB: db, RESEND_API_KEY: 're_test_key', MAIL_FROM: 'A <a@example.test>' },
+    )
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ ok: true })
+    await settle()
+    expect(statements.some((s) => s.sql.includes('INSERT INTO subscribers'))).toBe(true)
+    expect(statements.some((s) => s.sql.includes('INSERT INTO mail_quota'))).toBe(false)
+    expect(resend.calls).toHaveLength(0)
+    expect(quiet).toHaveBeenCalled()
+  } finally {
+    quiet.mockRestore()
     resend.restore()
   }
 })
@@ -578,13 +628,16 @@ test('a dry run lists who is pending, clamps the batch and sends nothing', async
       dryRun: true,
       wouldSend: 2,
       remaining: 7,
+      dailyRemaining: 100,
       emails: ['early@example.com', 'earlier@example.com'],
     })
     await settle()
     expect(resend.calls).toHaveLength(0)
     expect(statements.some((s) => s.sql.startsWith('UPDATE'))).toBe(false)
     const batch = statements.find((s) => s.sql.includes('invited_at IS NULL') && s.sql.includes('LIMIT'))
-    expect(batch?.params[0]).toBe(100)
+    // The honeypot source is bound first, so the batch size is the last parameter.
+    expect(batch?.params[1]).toBe(100)
+    expect(batch?.params[0]).toBe('landing-honeypot')
   } finally {
     resend.restore()
   }
@@ -606,6 +659,29 @@ test('the backfill mails each pending row once and marks it invited', async () =
     expect(await response.json()).toEqual({ ok: true, sent: 2, failed: 0, failures: [], remaining: 0 })
     expect(resend.calls.map((call) => call.body.to[0])).toEqual(['early@example.com', 'earlier@example.com'])
     expect(statements.filter((s) => s.sql.includes('WHERE id = ? AND invited_at IS NULL'))).toHaveLength(2)
+  } finally {
+    resend.restore()
+  }
+})
+
+test('the backfill stops at the daily cap and says when to try again', async () => {
+  const { INVITE_DAILY_CAP } = await import('../src/worker/quota')
+  const resend = stubResend()
+  try {
+    const { db, statements } = fakeDb({
+      respond: (sql) => {
+        if (sql.startsWith('SELECT sent FROM mail_quota')) return [{ sent: INVITE_DAILY_CAP }]
+        if (sql.startsWith('SELECT COUNT')) return [{ pending: 3 }]
+        return undefined
+      },
+    })
+    const response = await inviteRequest({}, { DB: db, ...ownerEnv, ...mailEnv })
+    expect(response.status).toBe(429)
+    expect(Number(response.headers.get('retry-after'))).toBeGreaterThan(0)
+    expect(await response.json()).toMatchObject({ dailyRemaining: 0, remaining: 3 })
+    await settle()
+    expect(resend.calls).toHaveLength(0)
+    expect(statements.some((s) => s.sql.includes('INSERT INTO mail_quota'))).toBe(false)
   } finally {
     resend.restore()
   }

@@ -45,9 +45,6 @@ export function Pricing() {
                 <p className="mt-1 min-h-[44px] text-[14px] leading-snug text-muted">{tier.description}</p>
                 <div className="mt-6 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                   <span className="text-[44px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{tier.price}</span>
-                  {tier.popular && (
-                    <span className="text-[15px] text-faint line-through decoration-accent/60">$97/mo</span>
-                  )}
                   <span className="text-[14px] text-muted">{tier.priceNote}</span>
                 </div>
                 <Button href="#cta" variant={tier.popular ? 'primary' : 'secondary'} className="mt-7 w-full">

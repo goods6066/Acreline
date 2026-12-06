@@ -10,8 +10,10 @@ import { cta } from '../content'
 
 export function Cta() {
   const [email, setEmail] = useState('')
-  // Hidden from people and from autofill: only a script fills this in.
-  const [company, setCompany] = useState('')
+  // Offscreen, out of the tab order and hidden from assistive tech. The name is
+  // deliberately meaningless and the ignore attributes keep password managers
+  // and address autofill out of it, so a real person's browser never fills it.
+  const [trap, setTrap] = useState('')
   const [state, setState] = useState<'idle' | 'sending' | 'done' | 'error'>('idle')
   const [message, setMessage] = useState('')
 
@@ -22,7 +24,7 @@ export function Cta() {
       const response = await fetch('/api/subscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, company }),
+        body: JSON.stringify({ email, acrel_ref: trap }),
       })
       const body = (await response.json()) as { error?: string }
       if (!response.ok) throw new Error(body.error ?? 'Something went wrong.')
@@ -67,11 +69,16 @@ export function Cta() {
                   />
                   <input
                     type="text"
-                    name="company"
-                    value={company}
-                    onChange={(e) => setCompany(e.target.value)}
+                    name="acrel_ref"
+                    value={trap}
+                    onChange={(e) => setTrap(e.target.value)}
                     tabIndex={-1}
                     autoComplete="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    data-1p-ignore
+                    data-lpignore="true"
+                    data-form-type="other"
                     aria-hidden="true"
                     className="absolute -left-[9999px] top-0 size-0 opacity-0"
                   />
