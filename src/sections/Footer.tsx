@@ -26,13 +26,17 @@ export function Footer() {
             <div key={col.title}>
               <p className="text-[13px] font-medium text-fg">{col.title}</p>
               <ul className="mt-4 flex flex-col gap-2.5">
-                {col.links.map((link) => (
-                  <li key={link}>
-                    <a href="#" className="text-[14px] text-muted transition-colors hover:text-fg">
-                      {link}
-                    </a>
-                  </li>
-                ))}
+                {col.links.map((link) => {
+                  const label = typeof link === 'string' ? link : link.label
+                  const href = typeof link === 'string' ? '#' : link.href
+                  return (
+                    <li key={label}>
+                      <a href={href} className="text-[14px] text-muted transition-colors hover:text-fg">
+                        {label}
+                      </a>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           ))}

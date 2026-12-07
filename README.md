@@ -140,6 +140,17 @@ on the list. The row is deleted rather than flagged, which matches the FAQ
 the same address simply starts over. Only `/api/subscribers` needs
 `SUBSCRIBERS_TOKEN`; opting out never does.
 
+### Privacy and terms
+
+The footer's Privacy and Terms links resolve to pages the Worker serves, not to
+the single-page app: `/privacy` and `/terms` are documents in
+`src/worker/legal.ts`, with the same no-router approach as `/unsubscribe`. The
+privacy page repeats the promise the form and the invite email make — the signup
+row holds the address, when it was submitted and whether the invite went out —
+and it names the one other thing written, the hourly per-connection counter in
+`signup_attempts` (an IP, never joined to an address). If what the code stores
+changes, that page changes with it.
+
 ### Reading the list
 
 The Worker writes signups, and the owner-only route below serves them back.

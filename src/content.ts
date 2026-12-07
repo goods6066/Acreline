@@ -314,13 +314,25 @@ export const cta = {
   success: 'You are on the list. We will email your invite as soon as your market opens.',
 }
 
-export const footer = {
+// A footer link is plain text (no destination yet) or an object once the page
+// exists. Privacy and Terms are served by the Worker itself.
+type FooterLink = string | { label: string; href: string }
+
+export const footer: { blurb: string; columns: { title: string; links: FooterLink[] }[]; legal: string } = {
   blurb: 'AI deal sourcing for real estate investors. Starter is free; Pro is $39.99 a month.',
   columns: [
     { title: 'Product', links: ['Deal feed', 'Underwriting', 'Autopilot', 'Pricing', 'Changelog'] },
     { title: 'Company', links: ['About', 'Blog', 'Careers', 'Contact'] },
     { title: 'Resources', links: ['Guides', 'Deal calculator', 'Glossary', 'Support'] },
-    { title: 'Legal', links: ['Privacy', 'Terms', 'Disclosures', 'Licenses'] },
+    {
+      title: 'Legal',
+      links: [
+        { label: 'Privacy', href: '/privacy' },
+        { label: 'Terms', href: '/terms' },
+        'Disclosures',
+        'Licenses',
+      ],
+    },
   ],
   legal: `© ${new Date().getFullYear()} ${brand.name}. Not a licensed brokerage.`,
 }
