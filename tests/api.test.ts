@@ -287,6 +287,29 @@ test('the opt-out page is served as HTML with a working form', async () => {
   expect(html).toContain('name="robots" content="noindex"')
 })
 
+test('the footer legal pages are served as HTML and promise only the address is stored', async () => {
+  const privacy = await app.request('https://example.test/privacy')
+  expect(privacy.status).toBe(200)
+  expect(privacy.headers.get('content-type')).toStartWith('text/html')
+  const privacyHtml = await privacy.text()
+  expect(privacyHtml).toContain('<h1>Privacy</h1>')
+  expect(privacyHtml).toContain('we store the email address you submit, and nothing else about you')
+  expect(privacyHtml).toContain('href="/unsubscribe"')
+  // The anti-abuse counter is documented rather than hidden.
+  expect(privacyHtml).toContain('anti-abuse counter')
+
+  const terms = await app.request('https://example.test/terms')
+  expect(terms.status).toBe(200)
+  expect(terms.headers.get('content-type')).toStartWith('text/html')
+  const termsHtml = await terms.text()
+  expect(termsHtml).toContain('<h1>Terms</h1>')
+  expect(termsHtml).toContain('$39.99')
+  expect(termsHtml).toContain('href="/privacy"')
+  // Neither page may be swallowed by the single-page app shell.
+  expect(privacyHtml).not.toContain('<div id="root">')
+  expect(termsHtml).not.toContain('<div id="root">')
+})
+
 test('opting out deletes the address after normalising it like a signup', async () => {
   const { db, statements } = fakeDb({ changes: 1 })
   const response = await unsubscribe('  Reader@Example.com ', { DB: db })

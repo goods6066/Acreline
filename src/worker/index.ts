@@ -1,6 +1,7 @@
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
+import { privacyPage, termsPage } from './legal'
 import { sendInviteEmail } from './mail'
 import { clientIp, takeSignupSlot } from './limits'
 import { remainingInvites, reserveInvites, releaseInvites, secondsUntilReset } from './quota'
@@ -508,6 +509,11 @@ const unsubscribePage = `<!doctype html>
 </html>`
 
 app.get('/unsubscribe', (c) => c.html(unsubscribePage, 200, { 'Cache-Control': 'no-store' }))
+
+// The footer's legal links. Both are plain documents the Worker owns, so they
+// resolve without the single-page app needing a router.
+app.get('/privacy', (c) => c.html(privacyPage, 200, { 'Cache-Control': 'public, max-age=3600' }))
+app.get('/terms', (c) => c.html(termsPage, 200, { 'Cache-Control': 'public, max-age=3600' }))
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))
 
