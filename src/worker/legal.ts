@@ -2,7 +2,8 @@
 // app with no router, so the Worker serves these documents directly — the same
 // way it serves /unsubscribe. The copy has to stay true to what the code does:
 // the signup record holds the address and nothing else about the person, the
-// only other thing written is the hourly abuse counter keyed by connection.
+// only other thing written is the hourly abuse counter keyed by a hash of the
+// connection, never the connection's address.
 
 const LAST_UPDATED = '7 December 2026'
 
@@ -86,8 +87,8 @@ const privacyBody = `
 </ul>
 <p>That is the whole record. We do not ask for or store a name, phone number, company, postal address, or payment details, and we do not enrich the address with data from anywhere else. If the form's hidden anti-bot field is filled, the row is marked as flagged so it is never mailed — the address is still the only personal detail in it.</p>
 
-<h2>The one exception: an anti-abuse counter</h2>
-<p>The form is public, so it keeps a counter of how many submissions came from one connection in the current hour, to stop a script from signing up hundreds of addresses at once. That counter is keyed by the connection's IP address. It is not joined to your email address, is not used to contact or profile anyone, and is overwritten the next time that connection submits the form. It exists only to rate-limit the form.</p>
+<h2>The anti-abuse counter</h2>
+<p>The form is public, so it keeps a counter of how many submissions came from one connection in the current hour, to stop a script from signing up hundreds of addresses at once. That counter is keyed by a <strong>one-way hash</strong> of the connection's address — the address itself is never stored. The hash is not joined to your email address, is not used to contact or profile anyone, and is overwritten the next time that connection submits the form. It exists only to rate-limit the form.</p>
 
 <h2>What we use it for</h2>
 <p>One thing: to send you the invite email you asked for, and to tell you when Acreline opens in your market. We do not add you to a newsletter, and we do not email you again after that unless you ask us to.</p>
@@ -115,7 +116,7 @@ const privacyBody = `
 <h2>Changes to this page</h2>
 <p>If what we collect ever changes, this page changes with it and the date at the top moves. We will not quietly widen what is stored: the promise on the form is the one this page has to keep.</p>
 
-<div class="note"><p>In one sentence: your email address, when you sent it, and whether your invite went out — that is the signup record — plus a one-hour anti-abuse counter that is never linked to it. Delete it any time on <a href="/unsubscribe">/unsubscribe</a>.</p></div>
+<div class="note"><p>In one sentence: your email address, when you sent it, and whether your invite went out — that is the signup record — plus a one-hour anti-abuse counter keyed by a hash, never linked to it. Delete it any time on <a href="/unsubscribe">/unsubscribe</a>.</p></div>
 `
 
 const termsBody = `

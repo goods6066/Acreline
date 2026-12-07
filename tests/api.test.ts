@@ -295,8 +295,11 @@ test('the footer legal pages are served as HTML and promise only the address is 
   expect(privacyHtml).toContain('<h1>Privacy</h1>')
   expect(privacyHtml).toContain('we store the email address you submit, and nothing else about you')
   expect(privacyHtml).toContain('href="/unsubscribe"')
-  // The anti-abuse counter is documented rather than hidden.
+  // The anti-abuse counter is documented rather than hidden, and it holds a
+  // hash of the connection rather than the connection's address.
   expect(privacyHtml).toContain('anti-abuse counter')
+  expect(privacyHtml).toContain('one-way hash')
+  expect(privacyHtml).not.toContain("connection's IP address")
 
   const terms = await app.request('https://example.test/terms')
   expect(terms.status).toBe(200)
@@ -556,6 +559,29 @@ test('a connection under the limit is counted before its address is stored', asy
   expect(response.status).toBe(200)
   expect(statements.some((s) => s.sql.includes('INSERT INTO signup_attempts'))).toBe(true)
   expect(statements.some((s) => s.sql.includes('INSERT INTO subscribers'))).toBe(true)
+})
+
+test('the rate limiter counts a hash of the connection, never the address', async () => {
+  const { db, statements } = fakeDb({ changes: 1 })
+  const ip = '198.51.100.7'
+  const response = await signupFrom({ email: 'reader@example.com' }, { DB: db }, ip)
+  expect(response.status).toBe(200)
+
+  const counted = statements.filter((s) => s.sql.includes('signup_attempts') && s.params.length > 0)
+  // The lookup and the write use the same key, so the limit is unchanged.
+  expect(counted.length).toBeGreaterThan(0)
+  for (const statement of counted) {
+    expect(statement.params[0]).not.toBe(ip)
+    expect(statement.params[0]).toMatch(/^[0-9a-f]{64}$/)
+  }
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip))
+  const expectedDigest = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  expect(counted[0].params[0]).toBe(expectedDigest)
+
+  // Nothing written about the subscriber carries the address either.
+  for (const statement of statements) {
+    expect(statement.params).not.toContain(ip)
+  }
 })
 
 test('an address whose invite went out is marked so the backfill skips it', async () => {
