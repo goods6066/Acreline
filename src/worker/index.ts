@@ -3,7 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 
 import { privacyPage, termsPage } from './legal'
 import { sendInviteEmail } from './mail'
-import { clientIp, takeSignupSlot } from './limits'
+import { connectionKey, takeSignupSlot } from './limits'
 import { remainingInvites, reserveInvites, releaseInvites, secondsUntilReset } from './quota'
 
 // The Worker in front of the static site. Add API routes here; everything
@@ -45,6 +45,7 @@ function ensureSchema(db: D1Database) {
       )
       .run()
       .then(() => db.prepare(
+        // `ip` holds a hash of the connection address, not the address.
         `CREATE TABLE IF NOT EXISTS signup_attempts (
           ip TEXT PRIMARY KEY,
           window_start TEXT NOT NULL,
@@ -104,7 +105,7 @@ app.post('/api/subscribe', async (c) => {
   try {
     await ensureSchema(db)
 
-    const slot = await takeSignupSlot(db, clientIp(c.req.raw.headers))
+    const slot = await takeSignupSlot(db, await connectionKey(c.req.raw.headers))
     if (!slot.allowed) {
       return c.json({ error: 'Too many signups from this connection. Try again later.' }, 429, {
         'Retry-After': '3600',

@@ -1,9 +1,12 @@
 // Cheap guards on the public signup form. A script posting many addresses would
 // otherwise mail strangers from our domain and eat the Resend quota.
 //
-// The limit is a fixed hourly window per connection. It is not a security
-// boundary — an attacker with many IPs still gets through — it just makes a
-// single script uneconomic. The counter lives in D1 so it survives isolates.
+// The limit is a fixed hourly window per connection. The connection is held as
+// a one-way digest of its address, never the address itself, so the privacy
+// page can promise the counter is not an IP. The digest is stable, which is all
+// the counter needs. This is not a security boundary — an attacker with many
+// IPs still gets through — it just makes a single script uneconomic. The
+// counter lives in D1 so it survives isolates.
 
 export const SIGNUP_LIMIT = 5
 export const SIGNUP_WINDOW_MS = 60 * 60 * 1000
@@ -11,24 +14,33 @@ export const SIGNUP_WINDOW_MS = 60 * 60 * 1000
 // Cloudflare sets CF-Connecting-IP on every request. The forwarded header is a
 // development fallback; 'unknown' shares one bucket, which is fine for local
 // work and never happens behind Cloudflare.
-export function clientIp(headers: Headers) {
+function clientIp(headers: Headers) {
   const direct = headers.get('cf-connecting-ip')?.trim()
   if (direct) return direct
   const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim()
   return forwarded || 'unknown'
 }
 
+// Hex SHA-256 of the connection's address. The address is hashed here, in
+// memory: only the digest reaches the database, and one digest can only be
+// counted, never read back as an address.
+export async function connectionKey(headers: Headers) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(clientIp(headers)))
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
 export function windowStart(now = Date.now()) {
   return new Date(Math.floor(now / SIGNUP_WINDOW_MS) * SIGNUP_WINDOW_MS).toISOString()
 }
 
-export async function takeSignupSlot(db: D1Database, ip: string) {
+// `ip` is the column's old name; it holds the digest from connectionKey.
+export async function takeSignupSlot(db: D1Database, key: string) {
   const window = windowStart()
   // Two statements rather than one UPSERT ... RETURNING: the read is what the
   // limit decision needs, and a lost race only ever admits a stray extra.
   const { results } = await db
     .prepare('SELECT window_start, count FROM signup_attempts WHERE ip = ?')
-    .bind(ip)
+    .bind(key)
     .all<{ window_start: string; count: number }>()
 
   const current = results[0]
@@ -42,7 +54,7 @@ export async function takeSignupSlot(db: D1Database, ip: string) {
       `INSERT INTO signup_attempts (ip, window_start, count) VALUES (?, ?, ?)
        ON CONFLICT(ip) DO UPDATE SET window_start = excluded.window_start, count = excluded.count`,
     )
-    .bind(ip, window, used + 1)
+    .bind(key, window, used + 1)
     .run()
 
   return { allowed: true, remaining: SIGNUP_LIMIT - used - 1 }

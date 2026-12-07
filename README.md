@@ -103,10 +103,12 @@ Three guards sit in front of the public form, all cheap:
   address, and a script cannot use the form to mail one. The backfill skips
   those rows; look at them in the export and either delete them or mail by hand.
   If the same address later arrives cleanly, the row is promoted to normal.
-- **Per-IP limit.** `src/worker/limits.ts` allows 5 signups an hour per
+- **Per-connection limit.** `src/worker/limits.ts` allows 5 signups an hour per
   connection, counted in D1 (`signup_attempts`) so it survives isolates and
-  deployments. Over the limit answers `429` with `Retry-After`. It slows a
-  single script; it is not a defence against many addresses.
+  deployments. The counter is keyed by a one-way SHA-256 digest of the
+  connection's address, so no IP is stored. Over the limit answers `429` with
+  `Retry-After`. It slows a single script; it is not a defence against many
+  addresses.
 - **Daily cap.** `src/worker/quota.ts` keeps one counter per UTC day in
   `mail_quota`, and every invite takes a slot from it before it is sent — the
   signup path and the owner backfill share that one budget. Taking a slot is a
@@ -148,8 +150,8 @@ the single-page app: `/privacy` and `/terms` are documents in
 privacy page repeats the promise the form and the invite email make — the signup
 row holds the address, when it was submitted and whether the invite went out —
 and it names the one other thing written, the hourly per-connection counter in
-`signup_attempts` (an IP, never joined to an address). If what the code stores
-changes, that page changes with it.
+`signup_attempts` (keyed by a hash of the connection, never an address). If what
+the code stores changes, that page changes with it.
 
 ### Reading the list
 
