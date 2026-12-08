@@ -18,23 +18,23 @@ export const nav = {
     { label: 'Calculator', href: '/calculator' },
     { label: 'Pricing', href: '/#pricing' },
   ],
-  cta: { label: 'Start free', href: '/#cta' },
+  cta: { label: 'Join the waitlist', href: '/#cta' },
 }
 
 export const hero = {
-  badge: 'Start free — go Pro for $39.99/month',
+  badge: 'Early access — Pro is $39.99/month at launch',
   title: ['The AI that finds and', 'closes your next deal'],
   highlight: 'closes',
   description:
-    '44 AI agents scan county records, auctions and off-market listings, underwrite every property in seconds, and handle the seller outreach — so you can buy below market without the spreadsheets.',
-  primary: { label: 'Browse the deal feed', href: '#deals' },
+    '44 AI agents will scan county records, auctions and off-market listings, underwrite every property in seconds, and handle the seller outreach — so you can buy below market without the spreadsheets.',
+  primary: { label: 'Join the waitlist', href: '#cta' },
   secondary: { label: 'See how it works', href: '#how' },
-  footnote: 'Starter is free forever. Pro is $39.99 a month, and no card is needed to start.',
+  footnote: 'Early access: leave your email and we will send an invite when your market opens. Pro is $39.99 a month at launch.',
 }
 
 export const proStrip = {
-  label: 'Pro · $39.99/month',
-  text: 'Starter is free forever. Pro adds all 44 agents, every deal type and autopilot outreach for $39.99 a month.',
+  label: 'Pro · $39.99/month at launch',
+  text: 'Starter will be free. Pro will add all 44 agents, every deal type and autopilot outreach for $39.99 a month at launch.',
   cta: { label: 'See what is included', href: '#pricing' },
 }
 
@@ -106,11 +106,11 @@ export const steps = {
 }
 
 export const deals = {
-  eyebrow: 'Example deal feed',
-  title: 'What the scanner actually returns',
+  eyebrow: 'Preview of the deal feed',
+  title: 'What the scanner will return',
   description:
-    'A preview of the scanner output: source, price, estimated rent and cash flow. These are examples; live inventory appears once a market is connected.',
-  note: 'Example properties with illustrative underwriting, not a live inventory.',
+    'A preview of the scanner output: price, estimated rent and cash flow. Every deal below is an example; live inventory appears once a market is connected.',
+  note: 'Preview: example properties with illustrative underwriting, not live inventory',
   items: [
     {
       address: '1420 Marigold St',
@@ -206,6 +206,9 @@ export const metrics = [
   { value: 95, decimals: 0, suffix: '%', label: 'Of the busywork automated' },
 ]
 
+export const metricsNote =
+  'These describe the system as designed — agent count, source coverage and the share of busywork automated — and results vary by market and by deal.'
+
 // A feature is copy. One of them, the deal calculator, also links to its page.
 export type PricingFeature = string | { label: string; href: string }
 
@@ -228,17 +231,18 @@ export const pricing: {
   tiers: PricingTier[]
 } = {
   eyebrow: 'Pricing',
-  title: 'Free to start. $39.99 to go Pro.',
-  description: 'Starter costs nothing and stays free. Pro is $39.99 a month with every agent and every deal type. Operator is custom, for people who want a coach beside them.',
-  note: 'No card to start. Cancel Pro any time.',
+  title: 'Free at launch. $39.99 to go Pro.',
+  description:
+    'When we open, Starter will be free and stay free. Pro will be $39.99 a month with every agent and every deal type. Operator is custom, for people who want a coach beside them. Feature lists are what each plan will include at launch.',
+  note: 'Launch pricing. No card to join the waitlist.',
   tiers: [
     {
       name: 'Starter',
       price: '$0',
-      priceNote: 'forever',
+      priceNote: 'at launch',
       popular: false,
       badge: '',
-      description: 'Look around the market and test the AI on a few deals.',
+      description: 'Look around the market and test the AI on a few deals when we open.',
       cta: 'Join the waitlist',
       features: [
         'On-market deal feed',
@@ -253,8 +257,8 @@ export const pricing: {
     {
       name: 'Pro',
       price: '$39.99',
-      priceNote: 'per month',
-      description: 'The whole platform: every agent, every deal type, autopilot outreach.',
+      priceNote: 'per month at launch',
+      description: 'The whole platform at launch: every agent, every deal type, autopilot outreach.',
       cta: 'Get early access',
       popular: true,
       badge: 'Most popular',
@@ -276,7 +280,7 @@ export const pricing: {
       priceNote: 'talk to us',
       popular: false,
       badge: '',
-      description: 'Optional hand-holding: a coach, a lender network and a team that closes with you.',
+      description: 'Optional hand-holding at launch: a coach, a lender network and a team that closes with you.',
       cta: 'Talk to us',
       features: [
         'Everything in Pro, included',
@@ -297,23 +301,23 @@ export const faq = {
   items: [
     {
       q: 'What does Pro cost?',
-      a: 'Pro is $39.99 a month. Starter stays free forever — no card, no trial countdown — and you can move up to Pro whenever you want every agent. Operator is custom pricing for coaching and closing support.',
+      a: 'Pro will be $39.99 a month at launch. Starter will stay free — no card, no trial countdown — and you can move up to Pro whenever you want every agent. Operator is custom pricing for coaching and closing support.',
     },
     {
       q: 'Do I need money or experience to start?',
-      a: 'Not for contract flipping, where you assign the contract instead of buying the property. For rentals, the underwriting panel shows which financing route fits: DSCR, hard money or seller financing. The AI explains each step in plain English.',
+      a: 'Not for contract flipping, where you assign the contract instead of buying the property. For rentals, the underwriting panel will show which financing route fits: DSCR, hard money or seller financing. The AI will explain each step in plain English.',
     },
     {
       q: 'Where do the deals come from?',
-      a: 'County records, probate filings, sheriff sales, tax-deed auctions, HUD and bank REO lists, plus stale and expired listings. Each card names its source and the date it was pulled.',
+      a: 'County records, probate filings, sheriff sales, tax-deed auctions, HUD and bank REO lists, plus stale and expired listings. Once the scanner runs in your market, each deal will name its source and the date it was pulled.',
     },
     {
       q: 'How accurate is the underwriting?',
-      a: 'Rent comps come from nearby leased units and public records; rehab ranges are modeled from condition notes and photos. Every figure shows its source and confidence, and you should still verify with an inspection and a local agent before committing.',
+      a: 'Rent comps come from nearby leased units and public records; rehab ranges are modeled from condition notes and photos. Every figure will show its source and confidence, and you should still verify with an inspection and a local agent before committing.',
     },
     {
       q: 'How much time does it take?',
-      a: 'Most of the searching, drafting and follow-up is automated. A realistic week is a couple of hours reviewing deals and approving outreach, not a full-time job.',
+      a: 'Once it is live, most of the searching, drafting and follow-up will be automated. A realistic week should be a couple of hours reviewing deals and approving outreach, not a full-time job.',
     },
     {
       q: 'What happens to my data?',
@@ -327,7 +331,7 @@ export const faq = {
 }
 
 export const cta = {
-  title: 'Start free. Go Pro when it pays.',
+  title: 'Get early access. Go Pro when it pays.',
   description: 'Leave your email and we will send your invite as soon as your market opens.',
   placeholder: 'you@example.com',
   button: 'Request early access',
@@ -473,7 +477,7 @@ export const calculator = {
 type FooterLink = string | { label: string; href: string }
 
 export const footer: { blurb: string; columns: { title: string; links: FooterLink[] }[]; legal: string } = {
-  blurb: 'AI deal sourcing for real estate investors. Starter is free; Pro is $39.99 a month.',
+  blurb: 'AI deal sourcing for real estate investors. Starter will be free at launch; Pro is $39.99 a month at launch.',
   columns: [
     { title: 'Product', links: ['Deal feed', 'Underwriting', 'Autopilot', 'Pricing', 'Changelog'] },
     { title: 'Company', links: ['About', 'Blog', 'Careers', 'Contact'] },
