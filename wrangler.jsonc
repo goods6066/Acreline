@@ -1,0 +1,21 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "saas-landing",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-09-29",
+  // Local development database. Sites attaches its own DB binding on deploy;
+  // this id is only used by workerd/Miniflare on this machine.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "acreline-subscribers",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": true
+  },
+  "observability": { "enabled": true }
+}
