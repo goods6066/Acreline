@@ -51,14 +51,23 @@ export function Pricing() {
                   {tier.cta}
                 </Button>
                 <ul className="mt-7 flex flex-col gap-3 border-t border-line pt-7">
-                  {tier.features.map((f) => (
-                    <li key={f} className="flex items-start gap-3 text-[14px] text-fg/90">
-                      <span className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-white/[0.08]">
-                        <Check className="size-3" />
-                      </span>
-                      {f}
-                    </li>
-                  ))}
+                  {tier.features.map((f) => {
+                    const label = typeof f === 'string' ? f : f.label
+                    return (
+                      <li key={label} className="flex items-start gap-3 text-[14px] text-fg/90">
+                        <span className="mt-0.5 grid size-4.5 shrink-0 place-items-center rounded-[6px] bg-white/[0.08]">
+                          <Check className="size-3" />
+                        </span>
+                        {typeof f === 'string' ? (
+                          label
+                        ) : (
+                          <a href={f.href} className="underline decoration-accent/50 underline-offset-4 hover:text-fg hover:decoration-accent">
+                            {label}
+                          </a>
+                        )}
+                      </li>
+                    )
+                  })}
                 </ul>
               </article>
             </Reveal>

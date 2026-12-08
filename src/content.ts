@@ -1,19 +1,24 @@
 // All copy lives here so the page can be re-themed without touching layout.
 // Sections read from this file; remove a section by deleting it from App.tsx.
 
+import type { NumericField } from './lib/calc'
+
 export const brand = {
   name: 'Acreline AI',
   tagline: 'AI deal sourcing for real estate investors',
 }
 
+// Hash links carry the `/` prefix so they also work from /calculator: on the
+// home page the browser treats them as an in-page jump, not a reload.
 export const nav = {
   links: [
-    { label: 'Deals', href: '#deals' },
-    { label: 'Features', href: '#features' },
-    { label: 'Strategies', href: '#how' },
-    { label: 'Pricing', href: '#pricing' },
+    { label: 'Deals', href: '/#deals' },
+    { label: 'Features', href: '/#features' },
+    { label: 'Strategies', href: '/#how' },
+    { label: 'Calculator', href: '/calculator' },
+    { label: 'Pricing', href: '/#pricing' },
   ],
-  cta: { label: 'Start free', href: '#cta' },
+  cta: { label: 'Start free', href: '/#cta' },
 }
 
 export const hero = {
@@ -201,7 +206,27 @@ export const metrics = [
   { value: 95, decimals: 0, suffix: '%', label: 'Of the busywork automated' },
 ]
 
-export const pricing = {
+// A feature is copy. One of them, the deal calculator, also links to its page.
+export type PricingFeature = string | { label: string; href: string }
+
+export type PricingTier = {
+  name: string
+  price: string
+  priceNote: string
+  popular: boolean
+  badge?: string
+  description: string
+  cta: string
+  features: PricingFeature[]
+}
+
+export const pricing: {
+  eyebrow: string
+  title: string
+  description: string
+  note: string
+  tiers: PricingTier[]
+} = {
   eyebrow: 'Pricing',
   title: 'Free to start. $39.99 to go Pro.',
   description: 'Starter costs nothing and stays free. Pro is $39.99 a month with every agent and every deal type. Operator is custom, for people who want a coach beside them.',
@@ -221,7 +246,7 @@ export const pricing = {
         '50 AI credits / month',
         'Rental comps and DSCR estimates',
         'Saved deals and notes',
-        'Deal calculator',
+        { label: 'Deal calculator', href: '/calculator' },
         'Community support',
       ],
     },
@@ -314,6 +339,135 @@ export const cta = {
   success: 'You are on the list. We will email your invite as soon as your market opens.',
 }
 
+// The free /calculator page. Every label and formula is copy, so it lives
+// here; the numbers themselves live in src/lib/calc.ts.
+const calculatorFields: Record<NumericField, { label: string; unit: string }> = {
+  purchasePrice: { label: 'Purchase price', unit: 'USD' },
+  marketValue: { label: 'Market value / ARV', unit: 'USD' },
+  rehabCost: { label: 'Rehab cost', unit: 'USD' },
+  closingCosts: { label: 'Closing & holding costs', unit: 'USD' },
+  monthlyRent: { label: 'Monthly rent', unit: 'USD / mo' },
+  vacancyPct: { label: 'Vacancy', unit: '%' },
+  taxesMonthly: { label: 'Property taxes', unit: 'USD / mo' },
+  insuranceMonthly: { label: 'Insurance', unit: 'USD / mo' },
+  maintenancePct: { label: 'Maintenance & repairs', unit: '% of rent' },
+  managementPct: { label: 'Property management', unit: '% of rent' },
+  hoaMonthly: { label: 'HOA (optional)', unit: 'USD / mo' },
+  downPaymentPct: { label: 'Down payment', unit: '%' },
+  interestRatePct: { label: 'Interest rate', unit: '%' },
+  termYears: { label: 'Loan term', unit: 'years' },
+}
+
+type CalculatorFieldKey = NumericField | 'loanType'
+
+const calculatorGroups: { title: string; note: string; fields: CalculatorFieldKey[] }[] = [
+  {
+    title: 'The property',
+    note: 'Purchase price and rehab make up the all-in basis. Closing and holding is your own estimate: lender points and fees vary.',
+    fields: ['purchasePrice', 'marketValue', 'rehabCost', 'closingCosts'],
+  },
+  {
+    title: 'Income and operating costs',
+    note: 'Vacancy, maintenance and management are percentages of gross rent. Taxes, insurance and HOA are monthly amounts.',
+    fields: [
+      'monthlyRent',
+      'vacancyPct',
+      'taxesMonthly',
+      'insuranceMonthly',
+      'maintenancePct',
+      'managementPct',
+      'hoaMonthly',
+    ],
+  },
+  {
+    title: 'Financing',
+    note: 'The payment is principal and interest on an amortised loan. Rehab and closing costs are paid in cash, not financed.',
+    fields: ['loanType', 'downPaymentPct', 'interestRatePct', 'termYears'],
+  },
+]
+
+export const calculator = {
+  metaTitle: 'Deal calculator — Acreline AI',
+  eyebrow: 'Free tool · Starter · no account needed',
+  title: 'Underwrite a rental before you make the offer',
+  description:
+    'Enter the purchase, the rehab and the rent. The cash you need, the payment, cash flow, cap rate, cash-on-cash and DSCR update as you type.',
+  disclaimer:
+    'These are estimates from the numbers you enter — not advice, an appraisal, or an offer. Lender fees, points and closing costs vary by lender and market, so treat the closing figure as your own estimate. No market data, rent comps or property records are used: every figure comes from your inputs.',
+  exampleNote: 'The starting numbers are an example, not a market estimate.',
+  inputsHeading: 'The deal',
+  resultsHeading: 'The return',
+  reset: 'Reset to defaults',
+  perYear: 'a year',
+  perMonth: ' / mo',
+  fields: calculatorFields,
+  groups: calculatorGroups,
+  loanTypeLabel: 'Loan type',
+  loanTypeHint: 'All cash ignores the down payment',
+  loanTypes: [
+    { value: 'cash', label: 'All cash' },
+    { value: 'dscr', label: 'DSCR loan' },
+    { value: 'hard-money', label: 'Hard money' },
+    { value: 'seller-finance', label: 'Seller finance' },
+  ],
+  dscrNoLoan: 'No loan, so there is no debt service to cover.',
+  results: {
+    cashInvested: {
+      label: 'Total cash invested',
+      formula: 'down payment + rehab + closing & holding costs',
+    },
+    monthlyPayment: {
+      label: 'Monthly payment',
+      formula: 'principal & interest, amortised over the term at the rate you entered',
+    },
+    monthlyCashFlow: {
+      label: 'Monthly cash flow',
+      formula: 'net operating income − monthly loan payment',
+    },
+    annualCashFlow: { label: 'Annual cash flow', formula: 'monthly cash flow × 12' },
+    capRate: {
+      label: 'Cap rate',
+      formula: 'annual net operating income ÷ (purchase price + rehab)',
+    },
+    cashOnCash: {
+      label: 'Cash-on-cash',
+      formula: 'annual cash flow ÷ total cash invested',
+    },
+    dscr: {
+      label: 'DSCR',
+      formula: 'monthly net operating income ÷ monthly loan payment',
+    },
+    fiftyRule: {
+      label: '50% rule',
+      formula: 'half of gross rent for every operating cost, minus the loan payment',
+    },
+    equity: {
+      label: 'Equity at ARV',
+      formula: 'market value − purchase price − rehab',
+    },
+  },
+  breakdown: {
+    title: 'How the monthly cash flow is built',
+    rent: 'Gross rent',
+    vacancy: 'Vacancy loss',
+    operating: 'Operating costs',
+    noi: 'Net operating income',
+    payment: 'Loan payment',
+    cashFlow: 'Cash flow',
+    note: 'Operating costs are taxes + insurance + HOA + maintenance + property management. Net operating income is rent after vacancy and those costs; the loan payment comes out of that.',
+  },
+  assumptions: {
+    title: 'What the model assumes',
+    items: [
+      'The loan covers the purchase price only. Rehab and closing costs are paid in cash, so they count towards the cash invested.',
+      'The monthly payment is principal and interest. Property taxes and insurance are listed separately, not escrowed into the payment.',
+      'Vacancy, maintenance and management are percentages of gross rent. No rent growth, appreciation or tax changes are modelled.',
+      'Cap rate uses the all-in basis of purchase price plus rehab. Cash-on-cash uses cash invested: down payment plus rehab plus closing costs.',
+      'The 50% rule is a comparison only: half of gross rent for every operating cost, then the loan payment. The itemised cash flow above is the one built from your inputs.',
+    ],
+  },
+}
+
 // A footer link is plain text (no destination yet) or an object once the page
 // exists. Privacy and Terms are served by the Worker itself.
 type FooterLink = string | { label: string; href: string }
@@ -323,7 +477,10 @@ export const footer: { blurb: string; columns: { title: string; links: FooterLin
   columns: [
     { title: 'Product', links: ['Deal feed', 'Underwriting', 'Autopilot', 'Pricing', 'Changelog'] },
     { title: 'Company', links: ['About', 'Blog', 'Careers', 'Contact'] },
-    { title: 'Resources', links: ['Guides', 'Deal calculator', 'Glossary', 'Support'] },
+    {
+      title: 'Resources',
+      links: ['Guides', { label: 'Deal calculator', href: '/calculator' }, 'Glossary', 'Support'],
+    },
     {
       title: 'Legal',
       links: [
