@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { Container } from '../components/Container'
 import { Reveal } from '../components/Reveal'
-import { metrics } from '../content'
+import { metrics, metricsNote } from '../content'
 
 function CountUp({ value, decimals = 0, suffix = '' }: { value: number; decimals?: number; suffix?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
@@ -42,6 +42,9 @@ export function Metrics() {
             </Reveal>
           ))}
         </dl>
+        <Reveal className="mt-10">
+          <p className="mx-auto max-w-2xl text-center text-[13px] leading-relaxed text-faint">{metricsNote}</p>
+        </Reveal>
       </Container>
     </section>
   )

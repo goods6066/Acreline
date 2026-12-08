@@ -1,4 +1,4 @@
-import { ArrowUpRight, BedDouble, Bath, Ruler } from 'lucide-react'
+import { ArrowUpRight, BedDouble, Bath, Ruler, Eye } from 'lucide-react'
 
 import { Container } from '../components/Container'
 import { Reveal } from '../components/Reveal'
@@ -18,7 +18,14 @@ export function Showcase() {
       <Container>
         <SectionHeading eyebrow={deals.eyebrow} title={deals.title} description={deals.description} />
 
-        <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Reveal className="mt-6 flex justify-center">
+          <p className="depth relative inline-flex items-center gap-2 rounded-control bg-accent/10 px-4 py-2 text-center text-[13px] text-accent [--depth-edge:rgb(255_122_69/0.3)]">
+            <Eye className="size-3.5 shrink-0" />
+            {deals.note}
+          </p>
+        </Reveal>
+
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {deals.items.map((deal, i) => (
             <Reveal key={deal.address} delay={(i % 3) * 0.07} className="h-full">
               <article className="depth relative flex h-full flex-col rounded-card bg-surface p-5 shadow-glow transition-colors duration-300 hover:[--depth-edge:rgb(255_122_69/0.35)]">
@@ -77,10 +84,6 @@ export function Showcase() {
             </Reveal>
           ))}
         </div>
-
-        <Reveal className="mt-6">
-          <p className="text-center text-[12px] text-faint">{deals.note}</p>
-        </Reveal>
       </Container>
     </section>
   )
