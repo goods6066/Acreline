@@ -218,6 +218,7 @@ export function CalculatorPage() {
                   {usd.format(results.annualCashFlow)} {calculator.perYear}
                 </p>
                 <p className="mt-1 text-[12px] text-faint">{calculator.results.monthlyCashFlow.formula}</p>
+                <p className="text-[12px] text-faint">{calculator.results.annualCashFlow.formula}</p>
               </div>
 
               <div className="depth relative rounded-card bg-surface p-6">

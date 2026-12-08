@@ -385,7 +385,7 @@ const calculatorGroups: { title: string; note: string; fields: CalculatorFieldKe
   },
   {
     title: 'Financing',
-    note: 'The payment is principal and interest on an amortised loan. Rehab and closing costs are paid in cash, not financed.',
+    note: 'The payment is principal and interest on an amortised loan. Rehab and closing costs are paid in cash, not financed. Loan type does not change the maths: the rate and term you enter are used for every type, and points and lender fees are not included.',
     fields: ['loanType', 'downPaymentPct', 'interestRatePct', 'termYears'],
   },
 ]
