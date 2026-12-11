@@ -2,6 +2,7 @@
   "name": "saas-landing",
   "private": true,
   "version": "0.1.0",
+  "homepage": "https://acreline-ai.com",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

@@ -1,5 +1,9 @@
 # SaaS landing page
 
+Live at **https://acreline-ai.com** (custom domain) and
+**https://acreline-ai.freebuff.site** (the Freebuff address, kept as a working
+fallback until the custom domain resolves).
+
 A dark, animated marketing page for a software product: hero with a product
 mock, logo cloud, feature bento, how it works, a deal-feed preview, metrics,
 pricing, FAQ, email capture and footer. Every section is its own component and
@@ -226,3 +230,11 @@ to the environment (Sites → Storage), then after `bun run build` deploy with t
 `sites_deploy` tool (or the Sites API) from this directory. The deploy attaches
 the database binding; without it the form returns `503` while the rest of the
 site keeps working.
+
+## Custom domain
+
+The site is served from `www.acreline-ai.com`, attached in Sites → Domains
+(Production). Freebuff Sites accepts a subdomain only, not the apex
+`acreline-ai.com`, so the apex redirects to `www` in Cloudflare DNS. The CNAME
+target is issued per connection in the Domains panel. See the DNS steps in the
+pull request that added this section.
