@@ -1,8 +1,8 @@
 # SaaS landing page
 
-Live at **https://acreline-ai.com** (custom domain) and
-**https://acreline-ai.freebuff.site** (the Freebuff address, kept as a working
-fallback until the custom domain resolves).
+Live at **https://www.acreline-ai.com** (custom domain; `acreline-ai.com`
+redirects to it) and **https://acreline-ai.freebuff.site** (the Freebuff address,
+kept as a working fallback until the custom domain resolves).
 
 A dark, animated marketing page for a software product: hero with a product
 mock, logo cloud, feature bento, how it works, a deal-feed preview, metrics,
@@ -233,8 +233,20 @@ site keeps working.
 
 ## Custom domain
 
-The site is served from `www.acreline-ai.com`, attached in Sites → Domains
-(Production). Freebuff Sites accepts a subdomain only, not the apex
-`acreline-ai.com`, so the apex redirects to `www` in Cloudflare DNS. The CNAME
-target is issued per connection in the Domains panel. See the DNS steps in the
-pull request that added this section.
+Served from `www.acreline-ai.com`, connected in Sites → Domains (Production) as
+a Cloudflare-for-SaaS custom hostname. Freebuff Sites accepts a subdomain only,
+not the apex, so `acreline-ai.com` redirects to `www` at Cloudflare.
+
+DNS in the Cloudflare zone for `acreline-ai.com` (DNS → Records):
+
+| Type | Name | Content | Proxy |
+| --- | --- | --- | --- |
+| CNAME | `www` | `4c8ce348e696ed4fadd0b0ae6ecfb7b52f84ca4c3e1c55f5.customers.freebuff.site` | Off |
+| TXT | `_freebuff.www` | `freebuff-verify=4c8ce348e696ed4fadd0b0ae6ecfb7b52f84ca4c3e1c55f5` | — |
+| AAAA | `@` | `100::` | On |
+
+The AAAA record is a placeholder for the apex redirect (Rules → Redirect
+Rules: `acreline-ai.com` → `https://www.acreline-ai.com`, keep the path).
+The CNAME target and the TXT value are issued when the hostname is connected;
+removing and reconnecting the domain produces new ones, and they must be
+copied from the Domains panel when that happens.
