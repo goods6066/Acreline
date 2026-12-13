@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '../components/Button'
 import { Container } from '../components/Container'
+import { SaveDealButton } from '../components/SaveDealButton'
 import { SectionHeading } from '../components/SectionHeading'
-import { calculator } from '../content'
+import { auth, calculator } from '../content'
 import {
   calculate,
   DEFAULT_INPUTS,
@@ -14,6 +15,7 @@ import {
   type NumericField,
 } from '../lib/calc'
 import { cx } from '../lib/cx'
+import { calculatorDealKey } from '../lib/deals'
 import { Footer } from './Footer'
 import { Nav } from './Nav'
 
@@ -145,6 +147,23 @@ export function CalculatorPage() {
   const results = calculate(inputs)
   const monthlyCashFlow = results.monthlyCashFlow
 
+  // What "Save" keeps: the figures on screen, with their own labels and units.
+  // A ratio with no denominator (no loan, or nothing invested) is left out
+  // rather than saved as a puzzle zero.
+  const savedNumbers = [
+    { label: calculator.results.monthlyCashFlow.label, value: monthlyCashFlow, format: 'usd2' as const },
+    { label: calculator.results.cashInvested.label, value: results.cashInvested, format: 'usd' as const },
+    ...(results.capRatePct === null
+      ? []
+      : [{ label: calculator.results.capRate.label, value: results.capRatePct, format: 'pct' as const }]),
+    ...(results.cashOnCashPct === null
+      ? []
+      : [{ label: calculator.results.cashOnCash.label, value: results.cashOnCashPct, format: 'pct' as const }]),
+    ...(results.dscr === null
+      ? []
+      : [{ label: calculator.results.dscr.label, value: results.dscr, format: 'ratio' as const }]),
+  ]
+
   const reset = () => {
     setValues(initialValues())
     setLoanType(DEFAULT_INPUTS.loanType)
@@ -219,6 +238,17 @@ export function CalculatorPage() {
                 </p>
                 <p className="mt-1 text-[12px] text-faint">{calculator.results.monthlyCashFlow.formula}</p>
                 <p className="text-[12px] text-faint">{calculator.results.annualCashFlow.formula}</p>
+
+                <SaveDealButton
+                  className="mt-5"
+                  deal={{
+                    key: calculatorDealKey(inputs),
+                    kind: 'calculator',
+                    title: auth.save.calculatorTitle,
+                    subtitle: `${usd.format(inputs.purchasePrice)} purchase · ${usd.format(inputs.monthlyRent)}/mo rent`,
+                    numbers: savedNumbers,
+                  }}
+                />
               </div>
 
               <div className="depth relative rounded-card bg-surface p-6">

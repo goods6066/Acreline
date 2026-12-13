@@ -1,9 +1,15 @@
 import { Hono, type Context } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 
+import { setCookie } from 'hono/cookie'
+
+import { createSession, endAllSessions, endSession, randomToken, RESET_MS, SESSION_COOKIE, SESSION_MS, sessionUser, sha256Hex } from './auth'
+import { ensureSchema } from './db'
 import { privacyPage, termsPage } from './legal'
-import { sendInviteEmail } from './mail'
-import { connectionKey, takeSignupSlot } from './limits'
+import { sendInviteEmail, sendResetEmail } from './mail'
+import { connectionKey, takeAuthSlot, takeSignupSlot, type AuthBucket } from './limits'
+import { forgotPage, resetPage } from './pages'
+import { hashPassword, verifyPassword } from './password'
 import { remainingInvites, reserveInvites, releaseInvites, secondsUntilReset } from './quota'
 
 // The Worker in front of the static site. Add API routes here; everything
@@ -25,56 +31,9 @@ app.get('/api/health', (c) =>
   c.json({ ok: true, database: Boolean(c.env?.DB), email: Boolean(c.env?.RESEND_API_KEY && c.env?.MAIL_FROM) }),
 )
 
-// The table is created on first write so a fresh D1 database works without a
-// separate migration step. CREATE TABLE IF NOT EXISTS is a no-op afterwards,
-// and the promise is cached per binding for the lifetime of the isolate.
-const schemas = new WeakMap<D1Database, Promise<unknown>>()
-
-function ensureSchema(db: D1Database) {
-  let ready = schemas.get(db)
-  if (!ready) {
-    ready = db
-      .prepare(
-        `CREATE TABLE IF NOT EXISTS subscribers (
-          id INTEGER PRIMARY KEY AUTOINCREMENT,
-          email TEXT NOT NULL UNIQUE,
-          source TEXT NOT NULL DEFAULT 'landing',
-          created_at TEXT NOT NULL,
-          invited_at TEXT
-        )`,
-      )
-      .run()
-      .then(() => db.prepare(
-        // `ip` holds a hash of the connection address, not the address.
-        `CREATE TABLE IF NOT EXISTS signup_attempts (
-          ip TEXT PRIMARY KEY,
-          window_start TEXT NOT NULL,
-          count INTEGER NOT NULL
-        )`,
-      ).run())
-      // One row per UTC day: the global ceiling on invite emails (quota.ts).
-      .then(() => db.prepare(
-        `CREATE TABLE IF NOT EXISTS mail_quota (
-          day TEXT PRIMARY KEY,
-          sent INTEGER NOT NULL
-        )`,
-      ).run())
-      // Databases created before the invite email existed have no invited_at
-      // column; add it in place. A database made above already has one, so the
-      // duplicate-column error is the expected outcome and is swallowed.
-      .then(() =>
-        db.prepare('ALTER TABLE subscribers ADD COLUMN invited_at TEXT').run().catch((error: unknown) => {
-          if (!/duplicate column/i.test(String(error))) throw error
-        }),
-      )
-      .catch((error: unknown) => {
-        schemas.delete(db)
-        throw error
-      })
-    schemas.set(db, ready)
-  }
-  return ready
-}
+// The tables are created on first use, so a fresh D1 database works with no
+// separate migration step. The statements live in src/worker/db.ts (and
+// migrations/0002_accounts.sql for the accounts tables).
 
 // Addresses the honeypot caught keep their own source: visible in the owner's
 // export, never mailed by a signup or the backfill, and promoted to a normal
@@ -515,6 +474,456 @@ app.get('/unsubscribe', (c) => c.html(unsubscribePage, 200, { 'Cache-Control': '
 // resolve without the single-page app needing a router.
 app.get('/privacy', (c) => c.html(privacyPage, 200, { 'Cache-Control': 'public, max-age=3600' }))
 app.get('/terms', (c) => c.html(termsPage, 200, { 'Cache-Control': 'public, max-age=3600' }))
+
+// ---------------------------------------------------------------------------
+// Accounts: email and password only, no third party and no social login. The
+// password is a PBKDF2 hash (password.ts), the session is a random token in an
+// httpOnly cookie whose hash is in D1 (auth.ts), and a signed-in person can keep
+// the deals they chose to save. Sign-up, sign-in and reset share the waitlist's
+// per-connection limit, so none of them can be used to send unlimited email.
+// ---------------------------------------------------------------------------
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MIN_PASSWORD_LENGTH = 10
+const MAX_PASSWORD_LENGTH = 200
+const MAX_DEAL_KEY = 400
+const MAX_DEAL_NUMBERS = 12
+const DEAL_KINDS = ['preview', 'calculator'] as const
+
+type DealKind = (typeof DEAL_KINDS)[number]
+type DealNumber = { label: string; value: number; format: string }
+type SavedDealRow = {
+  id: number
+  deal_key: string
+  kind: string
+  title: string
+  subtitle: string
+  numbers: string
+  saved_at: string
+}
+
+const noStore = { 'Cache-Control': 'no-store' }
+
+function readEmail(value: unknown) {
+  return typeof value === 'string' ? value.trim().toLowerCase() : ''
+}
+
+function passwordProblem(password: string) {
+  if (password.length < MIN_PASSWORD_LENGTH) return `Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`
+  if (password.length > MAX_PASSWORD_LENGTH) return 'That password is too long.'
+  return null
+}
+
+// One message per purpose. A limited request says how long to wait and nothing
+// about who or what exists.
+const LIMIT_MESSAGE: Record<AuthBucket, string> = {
+  signup: 'Too many signups from this connection. Try again in an hour.',
+  signin: 'Too many sign-in attempts from this connection. Try again in an hour.',
+  forgot: 'Too many reset requests from this connection. Try again in an hour.',
+  reset: 'Too many attempts from this connection. Try again in an hour.',
+}
+
+function limited(c: Context<{ Bindings: Env }>, bucket: AuthBucket) {
+  return c.json({ error: LIMIT_MESSAGE[bucket] }, 429, { 'Retry-After': '3600', ...noStore })
+}
+
+function unavailable(c: Context<{ Bindings: Env }>) {
+  return c.json({ error: 'Accounts are temporarily unavailable. Please try again later.' }, 503, noStore)
+}
+
+// httpOnly: page scripts cannot read it. Secure: never sent over plain http.
+// SameSite=Lax: another site cannot make a signed-in browser post here.
+function setSessionCookie(c: Context<{ Bindings: Env }>, token: string) {
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+    path: '/',
+    maxAge: Math.floor(SESSION_MS / 1000),
+  })
+}
+
+function clearSessionCookie(c: Context<{ Bindings: Env }>) {
+  setCookie(c, SESSION_COOKIE, '', { httpOnly: true, secure: true, sameSite: 'Lax', path: '/', maxAge: 0 })
+}
+
+// The numbers a deal was saved with. Only finite numbers and one of the five
+// known formats get in, so the account page never has to guess how to show one.
+function readDealNumbers(value: unknown): DealNumber[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_DEAL_NUMBERS) return null
+  const numbers: DealNumber[] = []
+  for (const entry of value) {
+    if (!entry || typeof entry !== 'object') return null
+    const { label, value: amount, format } = entry as { label?: unknown; value?: unknown; format?: unknown }
+    if (typeof label !== 'string' || label.length === 0 || label.length > 40) return null
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) return null
+    if (format !== 'usd' && format !== 'usd2' && format !== 'pct' && format !== 'ratio' && format !== 'int') return null
+    numbers.push({ label, value: amount, format })
+  }
+  return numbers
+}
+
+function dealFromRow(row: SavedDealRow) {
+  let numbers: DealNumber[] = []
+  try {
+    const parsed: unknown = JSON.parse(row.numbers)
+    if (Array.isArray(parsed)) numbers = parsed as DealNumber[]
+  } catch {
+    numbers = []
+  }
+  return {
+    id: row.id,
+    key: row.deal_key,
+    kind: row.kind,
+    title: row.title,
+    subtitle: row.subtitle,
+    numbers,
+    savedAt: row.saved_at,
+  }
+}
+
+app.post('/api/auth/signup', async (c) => {
+  const body = await c.req.json<{ email?: unknown; password?: unknown }>().catch(() => null)
+  const email = readEmail(body?.email)
+  const password = typeof body?.password === 'string' ? body.password : ''
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    return c.json({ error: 'Enter a valid email address.' }, 400, noStore)
+  }
+  const problem = passwordProblem(password)
+  if (problem) return c.json({ error: problem }, 400, noStore)
+
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  try {
+    await ensureSchema(db)
+    const slot = await takeAuthSlot(db, await connectionKey(c.req.raw.headers), 'signup')
+    if (!slot.allowed) return limited(c, 'signup')
+
+    const existing = await db.prepare('SELECT id FROM users WHERE email = ?').bind(email).all<{ id: number }>()
+    if (existing.results.length > 0) {
+      return c.json({ error: 'An account with that address already exists. Sign in instead.' }, 409, noStore)
+    }
+
+    const passwordRecord = await hashPassword(password)
+    await db
+      .prepare('INSERT INTO users (email, password_hash, password_salt, iterations, created_at) VALUES (?, ?, ?, ?, ?)')
+      .bind(email, passwordRecord.hash, passwordRecord.salt, passwordRecord.iterations, new Date().toISOString())
+      .run()
+
+    const created = await db
+      .prepare('SELECT id, email FROM users WHERE email = ?')
+      .bind(email)
+      .all<{ id: number; email: string }>()
+    const user = created.results[0]
+    if (!user) return c.json({ error: 'We could not create your account. Please try again.' }, 500, noStore)
+
+    const session = await createSession(db, user.id)
+    setSessionCookie(c, session.token)
+    return c.json({ user: { id: user.id, email: user.email } }, 201, noStore)
+  } catch {
+    return c.json({ error: 'We could not create your account. Please try again.' }, 500, noStore)
+  }
+})
+
+app.post('/api/auth/signin', async (c) => {
+  const body = await c.req.json<{ email?: unknown; password?: unknown }>().catch(() => null)
+  const email = readEmail(body?.email)
+  const password = typeof body?.password === 'string' ? body.password : ''
+  if (!email || !password || email.length > 254) {
+    return c.json({ error: 'Enter your email address and password.' }, 400, noStore)
+  }
+
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  // One message for a wrong address and a wrong password, so the form does not
+  // say which addresses have accounts.
+  const rejected = () => c.json({ error: 'Email or password is not correct.' }, 401, noStore)
+
+  try {
+    await ensureSchema(db)
+    const slot = await takeAuthSlot(db, await connectionKey(c.req.raw.headers), 'signin')
+    if (!slot.allowed) return limited(c, 'signin')
+
+    const found = await db
+      .prepare('SELECT id, email, password_hash, password_salt, iterations FROM users WHERE email = ?')
+      .bind(email)
+      .all<{ id: number; email: string; password_hash: string; password_salt: string; iterations: number }>()
+    const user = found.results[0]
+
+    // An address with no account still costs one hash, so the reply time does
+    // not say which addresses have accounts.
+    if (!user) {
+      await hashPassword(password)
+      return rejected()
+    }
+
+    const ok = await verifyPassword(password, {
+      hash: user.password_hash,
+      salt: user.password_salt,
+      iterations: user.iterations,
+    })
+    if (!ok) return rejected()
+
+    const session = await createSession(db, user.id)
+    setSessionCookie(c, session.token)
+    return c.json({ user: { id: user.id, email: user.email } }, 200, noStore)
+  } catch {
+    return c.json({ error: 'We could not sign you in. Please try again.' }, 500, noStore)
+  }
+})
+
+app.post('/api/auth/signout', async (c) => {
+  const db = c.env?.DB
+  if (db) {
+    try {
+      await ensureSchema(db)
+      await endSession(db, c.req.raw.headers)
+    } catch {
+      // The cookie is cleared either way: the browser forgets the token even if
+      // the row could not be deleted.
+    }
+  }
+  clearSessionCookie(c)
+  return c.json({ ok: true }, 200, noStore)
+})
+
+app.get('/api/auth/me', async (c) => {
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+  try {
+    await ensureSchema(db)
+    return c.json({ user: await sessionUser(db, c.req.raw.headers) }, 200, noStore)
+  } catch {
+    return c.json({ error: 'Accounts are temporarily unavailable.' }, 500, noStore)
+  }
+})
+
+// A reset link by email. The answer is the same for an address with an account
+// and one without, so the page cannot be used to check who is registered, and a
+// mail is only attempted for an account that exists.
+app.post('/api/auth/forgot', async (c) => {
+  const body = await c.req.json<{ email?: unknown }>().catch(() => null)
+  const email = readEmail(body?.email)
+  if (email.length > 254 || !EMAIL_PATTERN.test(email)) {
+    return c.json({ error: 'Enter a valid email address.' }, 400, noStore)
+  }
+
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  const answer = () => c.json({ ok: true }, 200, noStore)
+
+  try {
+    await ensureSchema(db)
+    const slot = await takeAuthSlot(db, await connectionKey(c.req.raw.headers), 'forgot')
+    if (!slot.allowed) return limited(c, 'forgot')
+
+    const found = await db.prepare('SELECT id FROM users WHERE email = ?').bind(email).all<{ id: number }>()
+    const user = found.results[0]
+    if (!user || !c.env?.RESEND_API_KEY || !c.env?.MAIL_FROM) return answer()
+
+    const token = randomToken()
+    const now = Date.now()
+    // Asking again makes the previous unused link stop working, so only one is
+    // ever live.
+    await db
+      .prepare('UPDATE password_resets SET used_at = ? WHERE user_id = ? AND used_at IS NULL')
+      .bind(new Date(now).toISOString(), user.id)
+      .run()
+    await db
+      .prepare('INSERT INTO password_resets (user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?)')
+      .bind(user.id, await sha256Hex(token), new Date(now).toISOString(), new Date(now + RESET_MS).toISOString())
+      .run()
+
+    // The daily cap is shared with the waitlist, so the site as a whole cannot
+    // send more than INVITE_DAILY_CAP emails in a day.
+    const sending = reserveInvites(db, 1)
+      .then(async (granted) => {
+        if (!granted) {
+          console.error('password reset email skipped: the daily cap is reached')
+          return
+        }
+        const outcome = await sendResetEmail(c.env, email, new URL(c.req.url).origin, token)
+        if (outcome.sent) return
+        await releaseInvites(db, 1).catch(() => {})
+        if (outcome.reason !== 'not-configured') console.error('password reset email not sent:', outcome.reason)
+      })
+      .catch((error: unknown) => {
+        console.error('password reset email failed', error)
+      })
+    try {
+      c.executionCtx.waitUntil(sending)
+    } catch {
+      // No execution context (tests, or a runtime without one). The promise is
+      // already running, so the request is not held up either way.
+    }
+
+    return answer()
+  } catch {
+    return c.json({ error: 'We could not send a reset link. Please try again.' }, 500, noStore)
+  }
+})
+
+app.post('/api/auth/reset', async (c) => {
+  const body = await c.req.json<{ token?: unknown; password?: unknown }>().catch(() => null)
+  const token = typeof body?.token === 'string' ? body.token.trim() : ''
+  const password = typeof body?.password === 'string' ? body.password : ''
+  const badLink = () =>
+    c.json({ error: 'That reset link is no longer valid. Request a new one.' }, 400, noStore)
+
+  if (!token || token.length > 200) return badLink()
+  const problem = passwordProblem(password)
+  if (problem) return c.json({ error: problem }, 400, noStore)
+
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  try {
+    await ensureSchema(db)
+    const slot = await takeAuthSlot(db, await connectionKey(c.req.raw.headers), 'reset')
+    if (!slot.allowed) return limited(c, 'reset')
+
+    const tokenHash = await sha256Hex(token)
+    const found = await db
+      .prepare('SELECT id, user_id, expires_at, used_at FROM password_resets WHERE token_hash = ?')
+      .bind(tokenHash)
+      .all<{ id: number; user_id: number; expires_at: string; used_at: string | null }>()
+    const reset = found.results[0]
+    if (!reset || reset.used_at || Date.parse(reset.expires_at) <= Date.now()) return badLink()
+
+    const passwordRecord = await hashPassword(password)
+    // Claim the token first, so two submissions racing cannot both change it.
+    const claim = await db
+      .prepare('UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL')
+      .bind(new Date().toISOString(), reset.id)
+      .run()
+    if ((claim.meta?.changes ?? 0) === 0) return badLink()
+
+    await db
+      .prepare('UPDATE users SET password_hash = ?, password_salt = ?, iterations = ? WHERE id = ?')
+      .bind(passwordRecord.hash, passwordRecord.salt, passwordRecord.iterations, reset.user_id)
+      .run()
+    // Anyone signed in with the old password is signed out.
+    await endAllSessions(db, reset.user_id)
+    clearSessionCookie(c)
+    return c.json({ ok: true }, 200, noStore)
+  } catch {
+    return c.json({ error: 'We could not reset that password. Please try again.' }, 500, noStore)
+  }
+})
+
+// A signed-in person's saved deals, newest first. Every query carries the user
+// id, so one account can never read or delete another account's rows.
+app.get('/api/deals', async (c) => {
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  try {
+    await ensureSchema(db)
+    const user = await sessionUser(db, c.req.raw.headers)
+    if (!user) return c.json({ error: 'Sign in to see your saved deals.' }, 401, noStore)
+
+    const { results } = await db
+      .prepare(
+        `SELECT id, deal_key, kind, title, subtitle, numbers, saved_at
+         FROM saved_deals WHERE user_id = ? ORDER BY saved_at DESC, id DESC`,
+      )
+      .bind(user.id)
+      .all<SavedDealRow>()
+    return c.json({ deals: results.map(dealFromRow) }, 200, noStore)
+  } catch {
+    return c.json({ error: 'We could not read your saved deals.' }, 500, noStore)
+  }
+})
+
+app.post('/api/deals', async (c) => {
+  const body = await c.req
+    .json<{ key?: unknown; kind?: unknown; title?: unknown; subtitle?: unknown; numbers?: unknown }>()
+    .catch(() => null)
+  const key = typeof body?.key === 'string' ? body.key.trim() : ''
+  const kind = typeof body?.kind === 'string' ? body.kind : ''
+  const title = typeof body?.title === 'string' ? body.title.trim() : ''
+  const subtitle = typeof body?.subtitle === 'string' ? body.subtitle.trim() : ''
+  const numbers = readDealNumbers(body?.numbers)
+
+  if (!key || key.length > MAX_DEAL_KEY) return c.json({ error: 'That deal is missing its key.' }, 400, noStore)
+  if (!DEAL_KINDS.includes(kind as DealKind)) {
+    return c.json({ error: 'That deal has an unknown kind.' }, 400, noStore)
+  }
+  if (!title || title.length > 160 || subtitle.length > 160) {
+    return c.json({ error: 'That deal is missing its title.' }, 400, noStore)
+  }
+  if (!numbers) return c.json({ error: 'That deal has no numbers to save.' }, 400, noStore)
+
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  try {
+    await ensureSchema(db)
+    const user = await sessionUser(db, c.req.raw.headers)
+    if (!user) return c.json({ error: 'Sign in to save a deal.' }, 401, noStore)
+
+    // The same deal saved twice updates its row, so a double click or a second
+    // visit never grows the list.
+    await db
+      .prepare(
+        `INSERT INTO saved_deals (user_id, deal_key, kind, title, subtitle, numbers, saved_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, deal_key) DO UPDATE SET
+           kind = excluded.kind,
+           title = excluded.title,
+           subtitle = excluded.subtitle,
+           numbers = excluded.numbers,
+           saved_at = excluded.saved_at`,
+      )
+      .bind(user.id, key, kind, title, subtitle, JSON.stringify(numbers), new Date().toISOString())
+      .run()
+
+    const stored = await db
+      .prepare(
+        'SELECT id, deal_key, kind, title, subtitle, numbers, saved_at FROM saved_deals WHERE user_id = ? AND deal_key = ?',
+      )
+      .bind(user.id, key)
+      .all<SavedDealRow>()
+    const row = stored.results[0]
+    if (!row) return c.json({ error: 'We could not save that deal.' }, 500, noStore)
+    return c.json({ deal: dealFromRow(row) }, 201, noStore)
+  } catch {
+    return c.json({ error: 'We could not save that deal. Please try again.' }, 500, noStore)
+  }
+})
+
+app.delete('/api/deals/:id', async (c) => {
+  const id = Number.parseInt(c.req.param('id'), 10)
+  if (!Number.isInteger(id) || id <= 0) {
+    return c.json({ error: 'That saved deal does not exist.' }, 404, noStore)
+  }
+
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  try {
+    await ensureSchema(db)
+    const user = await sessionUser(db, c.req.raw.headers)
+    if (!user) return c.json({ error: 'Sign in to remove a saved deal.' }, 401, noStore)
+
+    // The owner is part of the DELETE itself.
+    const result = await db.prepare('DELETE FROM saved_deals WHERE id = ? AND user_id = ?').bind(id, user.id).run()
+    if ((result.meta?.changes ?? 0) === 0) {
+      return c.json({ error: 'That saved deal is not on your list.' }, 404, noStore)
+    }
+    return c.json({ ok: true }, 200, noStore)
+  } catch {
+    return c.json({ error: 'We could not remove that deal. Please try again.' }, 500, noStore)
+  }
+})
+
+// The two plain pages the reset email needs. Like /unsubscribe, the Worker
+// serves them itself because the site has no router.
+app.get('/forgot', (c) => c.html(forgotPage, 200, { 'Cache-Control': 'no-store' }))
+app.get('/reset', (c) => c.html(resetPage(c.req.query('token') ?? ''), 200, { 'Cache-Control': 'no-store' }))
 
 app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))
 

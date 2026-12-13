@@ -50,6 +50,12 @@ export function Nav() {
           ))}
         </ul>
         <div className="hidden items-center gap-2 md:flex">
+          <a
+            href={nav.account.href}
+            className="inline-flex h-9 items-center rounded-[12px] px-3 text-[14px] text-muted transition-colors hover:bg-white/[0.06] hover:text-fg"
+          >
+            {nav.account.label}
+          </a>
           <Button href={nav.cta.href} className="h-9 rounded-[12px] px-4 text-[14px]">
             {nav.cta.label}
           </Button>
@@ -89,6 +95,13 @@ export function Nav() {
               ))}
             </ul>
             <div className="mt-2 border-t border-line pt-3">
+              <a
+                href={nav.account.href}
+                onClick={() => setOpen(false)}
+                className="mb-2 flex h-12 items-center rounded-control px-3 text-[16px] text-fg transition-colors hover:bg-white/[0.06]"
+              >
+                {nav.account.label}
+              </a>
               <Button href={nav.cta.href} onClick={() => setOpen(false)} className="w-full">
                 {nav.cta.label}
               </Button>

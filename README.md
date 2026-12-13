@@ -28,9 +28,11 @@ bun run build      # dist/client (assets) + dist/saas_landing/index.js (Worker)
   plus a top highlight, the same treatment as the Freebuff desktop app. The
   element must be positioned; recolour the edge with `--depth-edge`.
 - `src/worker/index.ts` is the Cloudflare Worker. `/api/subscribe` validates the
-  address and writes it to the `subscribers` table in the `DB` D1 database. The
-  table is created on the first signup, so no migration step is needed. A new
-  address is also sent the invite email, through Resend (see below).
+  address and writes it to the `subscribers` table in the `DB` D1 database. A
+  new address is also sent the invite email, through Resend (see below). Tables
+  are created on first use by `src/worker/db.ts`, so no migration step is
+  needed. Accounts, sessions and saved deals are served by the same Worker
+  (see [Accounts and saved deals](#accounts-and-saved-deals)).
 
 ## Signups
 
@@ -222,6 +224,68 @@ The address is trimmed and lowercased first, matching how signups are stored,
 and only that one row is deleted. For local development, put
 `SUBSCRIBERS_TOKEN=...` in `.dev.vars` (ignored by git) and call the same paths
 on the dev server.
+
+## Accounts and saved deals
+
+A person can create an account with an email and a password, save a deal from
+the preview feed or from a calculator result, and find it again at `/account`.
+The waitlist and the calculator still need no account.
+
+| Route | What it does |
+| --- | --- |
+| `/signin`, `/signup`, `/account` | the app shell; `src/main.tsx` picks the page from the path |
+| `/forgot`, `/reset?token=…` | plain pages the Worker serves itself, like `/unsubscribe` |
+| `POST /api/auth/signup` | `{email, password}` → `201 {user}`, sets the session cookie |
+| `POST /api/auth/signin` | `{email, password}` → `200 {user}`, sets the session cookie |
+| `POST /api/auth/signout` | clears the cookie and deletes the session row |
+| `GET /api/auth/me` | `{user}` or `{user: null}` |
+| `POST /api/auth/forgot` | `{email}` → always `200 {ok:true}`; emails a reset link when the address has an account |
+| `POST /api/auth/reset` | `{token, password}` → changes the password, ends every session, marks the link used |
+| `GET /api/deals` | the signed-in person's saved deals, newest first |
+| `POST /api/deals` | `{key, kind, title, subtitle?, numbers}` → `201 {deal}`; the same key updates its row |
+| `DELETE /api/deals/:id` | removes one of the signed-in person's saved deals |
+
+### How the account works
+
+- **Passwords.** PBKDF2-HMAC-SHA256 through Web Crypto, 100,000 iterations and a
+  16-byte random salt per user, both stored next to the hash. 100,000 is
+  Cloudflare's ceiling: production Workers reject a higher count with a
+  `NotSupportedError`, while `wrangler dev` does not enforce it, so a larger
+  number passes locally and fails live. Do not raise it. Nothing logs, stores or
+  emails a password.
+- **Sessions.** A 32-byte random token in an `httpOnly; Secure; SameSite=Lax`
+  cookie for 30 days. D1 stores only its SHA-256 hash, with the expiry. Signing
+  out deletes the row and clears the cookie; an expired row is deleted when it is
+  next seen. `SameSite=Lax` plus JSON-only POST bodies is what stops another site
+  from saving or deleting with a visitor's cookie.
+- **Saved deals.** `saved_deals` is keyed by `(user_id, deal_key)`, so saving the
+  same deal twice updates one row. Every read and delete carries `user_id`, so
+  one account cannot see or remove another's deals. The stored `numbers` are the
+  labels, values and units the person saw, so `/account` shows what they saved.
+- **Reset links.** One row, a hashed token, one hour, one use. Asking again
+  retires the previous link. `/api/auth/forgot` answers the same way for an
+  address with an account and one without, and the reset page says no more than
+  "that link is no longer valid".
+- **Limits.** Sign-up is 5 an hour per connection, sign-in 10, forgot 3, reset
+  10 — the same D1 counter as the waitlist, keyed by a one-way hash of the
+  connection with the purpose mixed in. A reset email also takes a slot from the
+  daily `mail_quota` cap, the same budget as the invite email, so the site cannot
+  be used to send unlimited mail.
+
+### The tables
+
+`migrations/0002_accounts.sql` holds the DDL: `users`, `sessions`,
+`password_resets`, `saved_deals` and `auth_attempts`. `src/worker/db.ts` imports
+that file and runs it on the first request that needs a table, so a fresh deploy
+needs no separate migration step. To apply the same statements by hand to a
+database in your own Cloudflare account:
+
+```sh
+npx wrangler d1 execute DB --remote --file migrations/0002_accounts.sql
+```
+
+No new secret is needed: accounts reuse `RESEND_API_KEY` and `MAIL_FROM`.
+`GET /api/health` still answers `{"ok":true,"database":true,"email":true}`.
 
 ## Deploy with Freebuff Sites
 

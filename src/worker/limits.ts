@@ -1,5 +1,8 @@
-// Cheap guards on the public signup form. A script posting many addresses would
-// otherwise mail strangers from our domain and eat the Resend quota.
+import { sha256Hex } from './auth'
+
+// Cheap guards on the public forms. A script posting many addresses would
+// otherwise mail strangers from our domain and eat the Resend quota. The same
+// shape limits sign-up, sign-in and password reset.
 //
 // The limit is a fixed hourly window per connection. The connection is held as
 // a one-way digest of its address, never the address itself, so the privacy
@@ -7,7 +10,6 @@
 // the counter needs. This is not a security boundary — an attacker with many
 // IPs still gets through — it just makes a single script uneconomic. The
 // counter lives in D1 so it survives isolates.
-
 export const SIGNUP_LIMIT = 5
 export const SIGNUP_WINDOW_MS = 60 * 60 * 1000
 
@@ -58,4 +60,39 @@ export async function takeSignupSlot(db: D1Database, key: string) {
     .run()
 
   return { allowed: true, remaining: SIGNUP_LIMIT - used - 1 }
+}
+
+// One hourly allowance per purpose and connection. Each purpose has its own
+// bucket, so a script that burns its sign-in attempts does not also lock the
+// password reset a locked-out person may need, and vice versa.
+export const AUTH_LIMITS = { signup: 5, signin: 10, forgot: 3, reset: 10 } as const
+
+export type AuthBucket = keyof typeof AUTH_LIMITS
+
+export async function takeAuthSlot(db: D1Database, connection: string, bucket: AuthBucket) {
+  // The purpose goes into the digest too, which is what separates the buckets.
+  const key = await sha256Hex(`${bucket}:${connection}`)
+  const window = windowStart()
+  const limit = AUTH_LIMITS[bucket]
+
+  const { results } = await db
+    .prepare('SELECT window_start, count FROM auth_attempts WHERE key = ?')
+    .bind(key)
+    .all<{ window_start: string; count: number }>()
+
+  const current = results[0]
+  const used = current && current.window_start === window ? current.count : 0
+  if (used >= limit) {
+    return { allowed: false, remaining: 0 }
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO auth_attempts (key, window_start, count) VALUES (?, ?, ?)
+       ON CONFLICT(key) DO UPDATE SET window_start = excluded.window_start, count = excluded.count`,
+    )
+    .bind(key, window, used + 1)
+    .run()
+
+  return { allowed: true, remaining: limit - used - 1 }
 }

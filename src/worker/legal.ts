@@ -1,11 +1,12 @@
 // The two legal pages the footer links to. The site itself is a single-page
 // app with no router, so the Worker serves these documents directly — the same
 // way it serves /unsubscribe. The copy has to stay true to what the code does:
-// the signup record holds the address and nothing else about the person, the
-// only other thing written is the hourly abuse counter keyed by a hash of the
-// connection, never the connection's address.
+// the signup record holds the address and nothing else about the person; an
+// account adds a password hash, sessions and saved deals and nothing else; and
+// the hourly abuse counters are keyed by a hash of the connection, never the
+// connection's address.
 
-const LAST_UPDATED = '7 December 2026'
+const LAST_UPDATED = '13 December 2026'
 
 const styles = `
   :root { color-scheme: dark; }
@@ -76,7 +77,7 @@ ${body}
 const privacyBody = `
 <h1>Privacy</h1>
 <p class="updated">Last updated ${LAST_UPDATED}</p>
-<p>Acreline AI is a waitlist for an AI deal-sourcing product for real estate investors. This page describes exactly what happens to the information you give us. It says the same thing the signup form and the invite email say: <strong>we store the email address you submit, and nothing else about you.</strong></p>
+<p>Acreline AI is a waitlist for an AI deal-sourcing product for real estate investors, and it now has optional accounts. This page describes exactly what happens to the information you give us. For the waitlist it says the same thing the signup form and the invite email say: <strong>we store the email address you submit, and nothing else about you.</strong> An account you create yourself stores a little more, listed below.</p>
 
 <h2>What we store</h2>
 <p>When you submit the form, one row is written to our database. It holds:</p>
@@ -86,6 +87,16 @@ const privacyBody = `
   <li>whether your invite email has been sent yet.</li>
 </ul>
 <p>That is the whole record. We do not ask for or store a name, phone number, company, postal address, or payment details, and we do not enrich the address with data from anywhere else. If the form's hidden anti-bot field is filled, the row is marked as flagged so it is never mailed — the address is still the only personal detail in it.</p>
+
+<h2>If you create an account</h2>
+<p>An account is optional: the waitlist and the calculator work without one. If you make one, these rows are added to the same database:</p>
+<ul>
+  <li>your <strong>email address</strong>, lowercased, and when the account was created;</li>
+  <li>your <strong>password</strong>, stored only as a slow one-way hash (PBKDF2) with a random salt that is unique to you. The password itself is never stored, logged, shown back to you or sent by email;</li>
+  <li>your <strong>sign-in sessions</strong>: when a sign-in started, when it expires (30 days), and a one-way hash of the cookie's token. The token itself stays in your browser, and signing out deletes the row;</li>
+  <li>your <strong>saved deals</strong>: the title, where it came from (an example in the preview feed, or your own calculator figures) and the numbers you chose to save.</li>
+</ul>
+<p>Password reset links are stored the same way as session tokens — a one-way hash, one use, one hour — and are marked used when they are used. Nothing else about you is collected: no name, phone number, address, payment details or profile.</p>
 
 <h2>The anti-abuse counter</h2>
 <p>The form is public, so it keeps a counter of how many submissions came from one connection in the current hour, to stop a script from signing up hundreds of addresses at once. That counter is keyed by a <strong>one-way hash</strong> of the connection's address — the address itself is never stored. The hash is not joined to your email address, is not used to contact or profile anyone, and is overwritten the next time that connection submits the form. It exists only to rate-limit the form.</p>
@@ -102,13 +113,14 @@ const privacyBody = `
 <p>Both act only on our instructions for those purposes. Otherwise we do not sell, rent, or share your address with advertisers, data brokers, or anyone else, and we disclose it only if the law requires it. There are no advertising networks, analytics scripts, or tracking pixels on this site, and the invite email contains no tracking pixel.</p>
 
 <h2>Cookies and logs</h2>
-<p>The site sets no cookies and runs no analytics. Our hosting provider keeps standard request logs — IP address, browser, time — for security and reliability, as every web host does. Those logs are separate from the signup list and are not used to build a profile of you. The page loads one font from Google Fonts, which means Google sees the request for it, including your IP address.</p>
+<p>The site runs no analytics and no advertising scripts. If you sign in, it sets one cookie: an httpOnly, Secure, SameSite=Lax session token, so the next page knows who you are. That cookie holds no personal details, cannot be read by page scripts, and is cleared when you sign out. Before you sign in there is no cookie at all.</p>
+<p>Our hosting provider keeps standard request logs — IP address, browser, time — for security and reliability, as every web host does. Those logs are separate from the signup and account tables and are not used to build a profile of you. The page loads one font from Google Fonts, which means Google sees the request for it, including your IP address.</p>
 
 <h2>How long we keep it</h2>
 <p>Until you remove it. Use <a href="/unsubscribe">the unsubscribe page</a> and the row is deleted immediately — no confirmation step, no "are you sure", no thirty-day grace period. Removing an address that is not on the list is answered the same way, so the page cannot be used to check who is on it. Copies may remain in our hosting provider's automatic database backups for a short period before those backups age out.</p>
 
 <h2>Your choices</h2>
-<p>You can delete your address at any time on the <a href="/unsubscribe">unsubscribe page</a>. If you want to know what we hold, or want something corrected, write to the address in the From line of your invite email and we will answer. You do not need an account, and there is nothing else to opt out of.</p>
+<p>You can delete your waitlist address at any time on the <a href="/unsubscribe">unsubscribe page</a>, and remove saved deals one at a time on the <a href="/account">account page</a>. If you want to know what we hold, want something corrected, or want an account and everything in it deleted, write to the address in the From line of your invite email and we will answer. You do not need an account to use the site, and there is nothing else to opt out of.</p>
 
 <h2>Children</h2>
 <p>Acreline is a business tool for adults. It is not directed at children, and we do not knowingly collect an address from anyone under 18. If one was submitted, remove it on the unsubscribe page and it is gone.</p>
@@ -116,7 +128,7 @@ const privacyBody = `
 <h2>Changes to this page</h2>
 <p>If what we collect ever changes, this page changes with it and the date at the top moves. We will not quietly widen what is stored: the promise on the form is the one this page has to keep.</p>
 
-<div class="note"><p>In one sentence: your email address, when you sent it, and whether your invite went out — that is the signup record — plus a one-hour anti-abuse counter keyed by a hash, never linked to it. Delete it any time on <a href="/unsubscribe">/unsubscribe</a>.</p></div>
+<div class="note"><p>In one sentence: your email address, when you sent it, and whether your invite went out — that is the signup record — plus a one-hour anti-abuse counter keyed by a hash, never linked to it. An account adds your password hash, your sessions and the deals you save, and nothing else. Remove the waitlist address on <a href="/unsubscribe">/unsubscribe</a>; saved deals live on <a href="/account">/account</a>.</p></div>
 `
 
 const termsBody = `
@@ -158,7 +170,7 @@ const termsBody = `
 
 export const privacyPage = document(
   'Privacy',
-  'What Acreline AI stores when you join the waitlist: your email address, nothing else about you.',
+  'What Acreline AI stores when you join the waitlist or create an account, and how to remove it.',
   privacyBody,
 )
 

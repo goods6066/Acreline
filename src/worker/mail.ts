@@ -73,12 +73,16 @@ You are getting this because you asked for an invite at ${origin}. We store only
   return { subject, text, html }
 }
 
-export async function sendInviteEmail(env: MailEnv, email: string, origin: string): Promise<SendResult> {
+// Both senders post to Resend's HTTP API through this one call, so the request
+// shape, the reply check and the log line live in a single place.
+async function sendMail(
+  env: MailEnv,
+  message: { to: string; subject: string; text: string; html: string },
+): Promise<SendResult> {
   const apiKey = env.RESEND_API_KEY
   const from = env.MAIL_FROM
   if (!apiKey || !from) return { sent: false, reason: 'not-configured' }
 
-  const { subject, text, html } = inviteEmail(email, origin)
   try {
     const response = await fetch(RESEND_ENDPOINT, {
       method: 'POST',
@@ -88,10 +92,10 @@ export async function sendInviteEmail(env: MailEnv, email: string, origin: strin
       },
       body: JSON.stringify({
         from,
-        to: [email],
-        subject,
-        text,
-        html,
+        to: [message.to],
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
         ...(env.MAIL_REPLY_TO ? { reply_to: env.MAIL_REPLY_TO } : {}),
       }),
     })
@@ -108,4 +112,57 @@ export async function sendInviteEmail(env: MailEnv, email: string, origin: strin
   } catch (error) {
     return { sent: false, reason: error instanceof Error ? error.message : 'send failed' }
   }
+}
+
+export async function sendInviteEmail(env: MailEnv, email: string, origin: string): Promise<SendResult> {
+  const { subject, text, html } = inviteEmail(email, origin)
+  return sendMail(env, { to: email, subject, text, html })
+}
+
+// The password reset email. It carries no password and no account detail: one
+// link, one hour, one use, and a line telling the reader to ignore it if they
+// did not ask for it.
+export function resetEmail(email: string, origin: string, token: string) {
+  const safeEmail = escapeHtml(email)
+  const link = `${origin}/reset?token=${encodeURIComponent(token)}`
+  const safeLink = escapeHtml(link)
+  const subject = 'Reset your Acreline password'
+
+  const text = `Someone asked to reset the password for the Acreline account for ${email}.
+
+If it was you, open this link and choose a new password. It works once and stops working after one hour:
+
+${link}
+
+If it was not you, ignore this email. Nothing has changed and your password still works.
+
+You can ask for a new link at ${origin}/forgot
+`
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark light" />
+<title>${subject}</title>
+</head>
+<body style="margin:0;padding:24px;background:#0b0908;color:#f5f2ef;font:15px/1.6 ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif;">
+  <div style="max-width:520px;margin:0 auto;padding:32px;border-radius:24px;background:#151210;box-shadow:inset 0 0 0 1px rgba(255,255,255,0.06);">
+    <p style="margin:0 0 10px;font-size:13px;letter-spacing:0.08em;text-transform:uppercase;color:#ff7a45;">Acreline AI</p>
+    <h1 style="margin:0 0 16px;font-size:26px;line-height:1.2;letter-spacing:-0.02em;">Reset your password.</h1>
+    <p style="margin:0 0 16px;color:#a9a29b;">Someone asked to reset the password for <span style="color:#f5f2ef;">${safeEmail}</span>. If it was you, choose a new one here.</p>
+    <p style="margin:0 0 24px;"><a href="${safeLink}" style="display:inline-block;padding:12px 20px;border-radius:14px;background:#ff7a45;color:#170c06;font-weight:600;text-decoration:none;">Choose a new password</a></p>
+    <p style="margin:0 0 16px;color:#a9a29b;">The link works once and stops working after one hour. If it was not you, ignore this email: nothing has changed and your password still works.</p>
+    <p style="margin:0;font-size:13px;color:#7d766f;">You can ask for a new link at <a href="${escapeHtml(`${origin}/forgot`)}" style="color:#a9a29b;">${escapeHtml(`${origin}/forgot`)}</a>.</p>
+  </div>
+</body>
+</html>`
+
+  return { subject, text, html }
+}
+
+export async function sendResetEmail(env: MailEnv, email: string, origin: string, token: string): Promise<SendResult> {
+  const { subject, text, html } = resetEmail(email, origin, token)
+  return sendMail(env, { to: email, subject, text, html })
 }
