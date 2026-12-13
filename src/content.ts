@@ -19,6 +19,7 @@ export const nav = {
     { label: 'Pricing', href: '/#pricing' },
   ],
   cta: { label: 'Join the waitlist', href: '/#cta' },
+  account: { label: 'Sign in', href: '/signin' },
 }
 
 export const hero = {
@@ -199,6 +200,56 @@ export const deals = {
   ],
 }
 
+// The account pages. A person can save a deal from the preview feed or the
+// calculator and come back to it here; the waitlist still needs no account.
+export const auth = {
+  signInHref: '/signin',
+  formFailed: 'Something went wrong. Please try again.',
+  signIn: {
+    eyebrow: 'Your account',
+    title: 'Sign in',
+    description: 'Save deals from the preview feed and the calculator, and they will be here next time.',
+    submit: 'Sign in',
+    switchText: 'No account yet?',
+    switchLabel: 'Create one',
+    switchHref: '/signup',
+    forgot: { label: 'Forgot your password?', href: '/forgot' },
+  },
+  signUp: {
+    eyebrow: 'Your account',
+    title: 'Create your account',
+    description: 'One email and a password. Save deals as you go, and they are waiting when you come back.',
+    submit: 'Create account',
+    switchText: 'Already have an account?',
+    switchLabel: 'Sign in',
+    switchHref: '/signin',
+  },
+  fields: { email: 'Email', password: 'Password', passwordHint: 'At least 10 characters' },
+  save: {
+    label: 'Save deal',
+    saved: 'Saved',
+    failed: 'Could not save that deal. Try again.',
+    calculatorTitle: 'Saved calculation',
+  },
+  account: {
+    eyebrow: 'Your account',
+    title: 'Your saved deals',
+    description: 'The deals you saved, newest first, with the numbers you saved them with.',
+    note: 'Preview deals are examples with illustrative numbers, not live listings.',
+    loading: 'Loading your saved deals…',
+    empty: 'No saved deals yet.',
+    emptyHint: 'Save one from the deal feed preview or from the calculator.',
+    browse: 'See the deal feed',
+    calculator: 'Open the calculator',
+    previewChip: 'Example preview',
+    calculatorChip: 'Calculator',
+    savedOn: 'Saved',
+    remove: 'Remove',
+    signOut: 'Sign out',
+    failed: 'Could not load your saved deals. Reload the page to try again.',
+  },
+}
+
 export const metrics = [
   { value: 44, decimals: 0, suffix: '', label: 'AI agents on one account' },
   { value: 24, decimals: 0, suffix: '/7', label: 'Continuous source scanning' },
@@ -322,7 +373,7 @@ export const faq = {
     {
       q: 'What happens to my data?',
       a: [
-        'We store the email address you submit and nothing else. It is used only to contact you about Acreline, never sold, and you can ',
+        'For the waitlist we store the email address you submit, and nothing else. If you create an account we also store your password as a slow one-way hash, your sign-in sessions and the deals you save. It is used only for Acreline, never sold, and you can ',
         { label: 'opt out', href: '/unsubscribe' },
         ' at any time.',
       ],

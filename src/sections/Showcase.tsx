@@ -2,9 +2,11 @@ import { ArrowUpRight, BedDouble, Bath, Ruler, Eye } from 'lucide-react'
 
 import { Container } from '../components/Container'
 import { Reveal } from '../components/Reveal'
+import { SaveDealButton } from '../components/SaveDealButton'
 import { SectionHeading } from '../components/SectionHeading'
 import { deals } from '../content'
 import { cx } from '../lib/cx'
+import { previewDealKey } from '../lib/deals'
 
 const toneClass: Record<string, string> = {
   accent: 'bg-accent/15 text-accent',
@@ -80,6 +82,25 @@ export function Showcase() {
                     <ArrowUpRight className="size-3.5" />
                   </span>
                 </div>
+
+                {/* Saves the numbers shown on this card, as an example deal. */}
+                <SaveDealButton
+                  className="mt-3"
+                  deal={{
+                    key: previewDealKey(deal.address),
+                    kind: 'preview',
+                    title: deal.address,
+                    subtitle: `${deal.city} · ${deal.tag}`,
+                    numbers: [
+                      { label: 'Asking', value: deal.price, format: 'usd' },
+                      { label: 'Est. value', value: deal.value, format: 'usd' },
+                      { label: 'Est. rent', value: deal.rent, format: 'usd' },
+                      { label: 'Cash flow', value: deal.cashFlow, format: 'usd' },
+                      { label: 'DSCR', value: deal.dscr, format: 'ratio' },
+                      { label: 'Sqft', value: deal.sqft, format: 'int' },
+                    ],
+                  }}
+                />
               </article>
             </Reveal>
           ))}
