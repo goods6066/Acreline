@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import app from '../src/worker/index'
+import app, { refreshDue } from '../src/worker/index'
 import { runIngest } from '../src/worker/ingest'
 import fixture from './fixtures/cuyahoga-sales.json'
 import { sqliteDb } from './helpers/d1'
@@ -161,6 +161,22 @@ test('a manual ingest is owner-only and needs no new secret', async () => {
     { DB: db, SUBSCRIBERS_TOKEN: 'test-token' } as never,
   )
   expect(wrong.status).toBe(401)
+})
+
+test('a read is due again only after a day, so a busy site cannot hammer the county', () => {
+  const now = Date.parse('2026-12-13T12:00:00.000Z')
+
+  // Never read: due.
+  expect(refreshDue(null, now)).toBe(true)
+  expect(refreshDue(undefined, now)).toBe(true)
+  // Read a minute ago: not due.
+  expect(refreshDue('2026-12-13T11:59:00.000Z', now)).toBe(false)
+  // Read 23 hours ago: not due.
+  expect(refreshDue('2026-12-12T13:00:00.000Z', now)).toBe(false)
+  // Read a day ago: due.
+  expect(refreshDue('2026-12-12T12:00:00.000Z', now)).toBe(true)
+  // A broken timestamp is treated as due rather than as fresh forever.
+  expect(refreshDue('not a date', now)).toBe(true)
 })
 
 test('the health check is unchanged', async () => {

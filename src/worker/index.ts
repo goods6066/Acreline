@@ -959,9 +959,10 @@ app.delete('/api/deals/:id', async (c) => {
 const FEED_LIMIT_DEFAULT = 24
 const FEED_LIMIT_MAX = 60
 const feedCache = { 'Cache-Control': 'public, max-age=300' }
-// A fresh deployment fills its empty table once, in the background. The window
-// stops a burst of visitors starting a burst of county fetches.
-const AUTO_INGEST_WINDOW_MS = 10 * 60 * 1000
+// How old the last read may be before a visitor's request starts another one in
+// the background. The county publishes monthly, so a day is already generous;
+// it keeps the feed current when no cron trigger is attached to the deployment.
+const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000
 
 const DEAL_COLUMNS = `id, deal_key, source, source_record_id, source_url, fetched_at, parcel_number, address, city,
   state, zip, sale_amount, sale_date, deed_type, property_type, beds, baths, living_area, certified_tax_total`
@@ -1065,10 +1066,19 @@ function liveSource() {
   }
 }
 
-// The table fills itself on the first request after a deploy, so the feed is
-// never empty while a cron tick is hours away. No execution context (tests, or
-// a runtime without one) means no background fetch.
-async function fillEmptyTable(c: Context<{ Bindings: Env }>) {
+// Whether the source is due another read. A table that has never been read is
+// due; so is one whose last read is a day old. This is what keeps the feed
+// current when no cron trigger is attached to the deployment.
+export function refreshDue(lastStartedAt: string | null | undefined, now: number) {
+  if (!lastStartedAt) return true
+  const started = Date.parse(lastStartedAt)
+  if (!Number.isFinite(started)) return true
+  return now - started >= REFRESH_AFTER_MS
+}
+
+// Start a read in the background, without holding up the answer. No execution
+// context (tests, or a runtime without one) means no fetch.
+function refreshInBackground(c: Context<{ Bindings: Env }>) {
   let context: { waitUntil(promise: Promise<unknown>): void } | undefined
   try {
     context = c.executionCtx
@@ -1076,19 +1086,7 @@ async function fillEmptyTable(c: Context<{ Bindings: Env }>) {
     context = undefined
   }
   if (!context) return
-
-  const db = c.env?.DB
-  if (!db) return
-  try {
-    const latest = await db
-      .prepare('SELECT started_at FROM ingest_runs ORDER BY id DESC LIMIT 1')
-      .all<{ started_at: string }>()
-    const last = latest.results[0]?.started_at
-    if (last && Date.now() - Date.parse(last) < AUTO_INGEST_WINDOW_MS) return
-    context.waitUntil(runIngest(c.env as Env))
-  } catch {
-    // A feed that cannot start a run still answers; the cron will try later.
-  }
+  context.waitUntil(runIngest(c.env as Env))
 }
 
 app.get('/api/live-deals', async (c) => {
@@ -1118,7 +1116,7 @@ app.get('/api/live-deals', async (c) => {
       .all<IngestRunRow>()
 
     const total = stats.results[0]?.total ?? 0
-    if (total === 0) await fillEmptyTable(c)
+    if (refreshDue(runs.results[0]?.started_at, Date.now())) refreshInBackground(c)
 
     return c.json(
       {
