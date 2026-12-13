@@ -1,0 +1,35 @@
+name: County data
+
+# The Worker's cron trigger is the schedule on a plain Cloudflare deployment.
+# The Sites pipeline attaches the Worker, the D1 binding and the secrets, but not
+# `triggers` from wrangler.jsonc, so this job is the daily schedule in
+# production. It calls the owner-gated route with the secret the site already
+# has; nothing new is created.
+#
+# Add SUBSCRIBERS_TOKEN to this repository's Actions secrets (the same value as
+# the site's secret) and this job starts working. Until then it exits quietly.
+
+on:
+  schedule:
+    # 06:20 UTC, just after the time in wrangler.jsonc.
+    - cron: '20 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ingest:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Ask the site to read the county layer
+        env:
+          TOKEN: ${{ secrets.SUBSCRIBERS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "SUBSCRIBERS_TOKEN is not set in this repository's secrets; skipping this run."
+            exit 0
+          fi
+          curl --fail-with-body --silent --show-error --max-time 180 \
+            -X POST "https://www.acreline-ai.com/api/ingest" \
+            -H "Authorization: Bearer $TOKEN"
