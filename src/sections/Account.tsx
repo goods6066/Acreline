@@ -129,7 +129,11 @@ export function AccountPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <span className="inline-flex rounded-[7px] bg-accent/15 px-2 py-0.5 text-[11px] font-medium uppercase tracking-wide text-accent">
-                      {deal.kind === 'preview' ? auth.account.previewChip : auth.account.calculatorChip}
+                      {deal.kind === 'preview'
+                        ? auth.account.previewChip
+                        : deal.kind === 'live'
+                          ? auth.account.liveChip
+                          : auth.account.calculatorChip}
                     </span>
                     <h2 className="mt-3 text-[16px] font-semibold tracking-tight">{deal.title}</h2>
                     {deal.subtitle && <p className="text-[13px] text-muted">{deal.subtitle}</p>}

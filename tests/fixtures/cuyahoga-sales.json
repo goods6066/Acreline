@@ -1,0 +1,85 @@
+{
+  "note": "Rows returned by the Cuyahoga County Parcel Sales layer (FeatureServer/0) on 13 December 2026, addresses, amounts and figures unchanged. The three Walden Ave rows are the county's own duplicates.",
+  "features": [
+    {
+      "attributes": {
+        "OBJECTID": 163834,
+        "PARCEL_ID": "13604039",
+        "SALE_AMOUNT": 88000,
+        "SALE_DATE": 1788134400000,
+        "DEED_TYPE": "WD-",
+        "PCL_ADDR_FULL": "10409 NELSON AVE CLEVELAND, OH 44105",
+        "PAR_CITY": "CLEVELAND",
+        "TAX_LUC_DESCRIPTION": "1-FAMILY PLATTED LOT",
+        "RES_BEDROOMS": 3,
+        "RES_BATHS": 1,
+        "TOTAL_RES_LIV_AREA": 960,
+        "CERTIFIED_TAX_TOTAL": 78000
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 163920,
+        "PARCEL_ID": "13310026",
+        "SALE_AMOUNT": 95000,
+        "SALE_DATE": 1788134400000,
+        "DEED_TYPE": "WD-",
+        "PCL_ADDR_FULL": "03826 E 78 ST CLEVELAND, OH 44105",
+        "PAR_CITY": "CLEVELAND",
+        "TAX_LUC_DESCRIPTION": "2-FAMILY PLATTED LOT",
+        "RES_BEDROOMS": 4,
+        "RES_BATHS": null,
+        "TOTAL_RES_LIV_AREA": 2025,
+        "CERTIFIED_TAX_TOTAL": 60700
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 163993,
+        "PARCEL_ID": "14007038",
+        "SALE_AMOUNT": 135000,
+        "SALE_DATE": 1788134400000,
+        "DEED_TYPE": "WD-",
+        "PCL_ADDR_FULL": "16316 WALDEN AVE CLEVELAND, OH 44128",
+        "PAR_CITY": "CLEVELAND",
+        "TAX_LUC_DESCRIPTION": "1-FAMILY PLATTED LOT",
+        "RES_BEDROOMS": 3,
+        "RES_BATHS": null,
+        "TOTAL_RES_LIV_AREA": 1489,
+        "CERTIFIED_TAX_TOTAL": 122000
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 163994,
+        "PARCEL_ID": "14007038",
+        "SALE_AMOUNT": 135000,
+        "SALE_DATE": 1788134400000,
+        "DEED_TYPE": "WD-",
+        "PCL_ADDR_FULL": "16316 WALDEN AVE CLEVELAND, OH 44128",
+        "PAR_CITY": "CLEVELAND",
+        "TAX_LUC_DESCRIPTION": "1-FAMILY PLATTED LOT",
+        "RES_BEDROOMS": 3,
+        "RES_BATHS": null,
+        "TOTAL_RES_LIV_AREA": 1489,
+        "CERTIFIED_TAX_TOTAL": 122000
+      }
+    },
+    {
+      "attributes": {
+        "OBJECTID": 163996,
+        "PARCEL_ID": "14007038",
+        "SALE_AMOUNT": 135000,
+        "SALE_DATE": 1788134400000,
+        "DEED_TYPE": "WD-",
+        "PCL_ADDR_FULL": "16316 WALDEN AVE CLEVELAND, OH 44128",
+        "PAR_CITY": "CLEVELAND",
+        "TAX_LUC_DESCRIPTION": "1-FAMILY PLATTED LOT",
+        "RES_BEDROOMS": 3,
+        "RES_BATHS": null,
+        "TOTAL_RES_LIV_AREA": 1489,
+        "CERTIFIED_TAX_TOTAL": 122000
+      }
+    }
+  ]
+}
