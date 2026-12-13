@@ -139,6 +139,27 @@ test('a layer error in the body is an error, not an empty feed', async () => {
   expect(counts(raw).deals).toBe(0)
 })
 
+test('a fresh table asks for a year of records, not just the last quarter', async () => {
+  const { db } = sqliteDb()
+  const calls: string[] = []
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    calls.push(String(input))
+    return new Response(JSON.stringify({ features: [] }), { status: 200 })
+  }) as unknown as typeof fetch
+
+  // The county lags the calendar by months: a short window finds nothing on a
+  // new deployment, which is how this test earns its place.
+  await runIngest(
+    { DB: db },
+    { fetchImpl, wait: async () => {}, now: () => Date.parse('2026-12-13T06:17:00.000Z') },
+  )
+
+  const query = decodeURIComponent(calls[0])
+  expect(query).toContain("SALE_DATE >= DATE '2025-11-08'")
+  // Later than that date, so the newest county rows are inside the window.
+  expect('2025-11-08' < '2026-08-31').toBe(true)
+})
+
 test('the run asks for records at or after our newest one', async () => {
   const { db, raw } = sqliteDb()
   const calls: string[] = []

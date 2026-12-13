@@ -15,14 +15,18 @@ import { ensureSchema } from './db'
 
 export const PAGE_SIZE = 2000
 export const MAX_PAGES = 3
-export const BACKFILL_DAYS = 90
+// The county publishes monthly and lags a few months behind the calendar: on
+// 13 December 2026 its newest Cleveland row was a sale on 31 August 2026. A
+// short window therefore finds nothing on a fresh deployment, so the first run
+// asks for a year and the page cap keeps the newest pages.
+export const BACKFILL_DAYS = 400
 export const OVERLAP_DAYS = 14
 export const PAGE_DELAY_MS = 1000
 export const RUN_BUDGET_MS = 20_000
 export const USER_AGENT = 'AcrelineAI/1.0 (+https://www.acreline-ai.com; Cuyahoga County public data ingest)'
 
 const WRITE_BATCH = 50
-const REQUEST_TIMEOUT_MS = 10_000
+const REQUEST_TIMEOUT_MS = 20_000
 
 export type IngestEnv = { DB?: D1Database }
 
