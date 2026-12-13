@@ -381,6 +381,68 @@ test('signup, sign-in and reset requests are rate limited per connection', async
   expect((await forgetful.post('/api/auth/forgot', { email: 'buyer9@example.com' })).status).toBe(429)
 })
 
+test('deleting your own account removes your rows, and only yours', async () => {
+  const { db, raw } = sqliteDb()
+  const owner = client(db, '203.0.113.60')
+  const other = client(db, '203.0.113.61')
+
+  await owner.post('/api/auth/signup', { email: 'owner@example.com', password: goodPassword })
+  await other.post('/api/auth/signup', { email: 'other@example.com', password: goodPassword })
+  await owner.post('/api/deals', deal())
+  await other.post('/api/deals', { ...deal(), key: 'preview:905-kestrel-ave', title: '905 Kestrel Ave' })
+
+  // A reset link for the owner, and a waitlist row that must survive both.
+  raw
+    .query(
+      "INSERT INTO password_resets (user_id, token_hash, created_at, expires_at) VALUES (1, 'a-hashed-reset-token', '2026-12-13T10:00:00.000Z', '2026-12-13T11:00:00.000Z')",
+    )
+    .run()
+  raw
+    .query("INSERT INTO subscribers (email, source, created_at) VALUES ('list@example.com', 'landing', '2026-12-01T00:00:00.000Z')")
+    .run()
+
+  const count = (sql: string) => (raw.query(sql).get() as { rows: number }).rows
+  expect(count('SELECT COUNT(*) AS rows FROM users')).toBe(2)
+
+  const removed = await owner.del('/api/auth/user')
+  expect(removed.status).toBe(200)
+  expect(await removed.json()).toEqual({ ok: true })
+  expect(removed.headers.get('set-cookie')).toContain('Max-Age=0')
+
+  // Every row of the deleted account is gone.
+  expect(count("SELECT COUNT(*) AS rows FROM users WHERE email = 'owner@example.com'")).toBe(0)
+  expect(count('SELECT COUNT(*) AS rows FROM saved_deals WHERE user_id = 1')).toBe(0)
+  expect(count('SELECT COUNT(*) AS rows FROM sessions WHERE user_id = 1')).toBe(0)
+  expect(count('SELECT COUNT(*) AS rows FROM password_resets WHERE user_id = 1')).toBe(0)
+
+  // The waitlist is not touched.
+  expect(count('SELECT COUNT(*) AS rows FROM subscribers')).toBe(1)
+
+  // The other account keeps its rows and still works.
+  expect(count('SELECT COUNT(*) AS rows FROM users')).toBe(1)
+  expect(count('SELECT COUNT(*) AS rows FROM saved_deals WHERE user_id = 2')).toBe(1)
+  expect((await (await other.get('/api/deals')).json()).deals).toHaveLength(1)
+
+  // The old cookie is dead, and so is the account.
+  expect(await (await owner.get('/api/auth/me')).json()).toEqual({ user: null })
+  const gone = await client(db, '203.0.113.63').post('/api/auth/signin', {
+    email: 'owner@example.com',
+    password: goodPassword,
+  })
+  expect(gone.status).toBe(401)
+})
+
+test('deleting an account needs a signed-in session', async () => {
+  const { db, raw } = sqliteDb()
+  const owner = client(db)
+  await owner.post('/api/auth/signup', { email: 'owner@example.com', password: goodPassword })
+
+  const denied = await client(db, '203.0.113.64').del('/api/auth/user')
+  expect(denied.status).toBe(401)
+  expect((await denied.json()).error).toBeString()
+  expect((raw.query('SELECT COUNT(*) AS rows FROM users').get() as { rows: number }).rows).toBe(1)
+})
+
 test('the reset pages stay generic and cannot be injected through the token', async () => {
   const { db } = sqliteDb()
 

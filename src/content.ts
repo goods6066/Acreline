@@ -246,6 +246,13 @@ export const auth = {
     savedOn: 'Saved',
     remove: 'Remove',
     signOut: 'Sign out',
+    deleteTitle: 'Delete my account',
+    deleteWarning:
+      'This removes your account and every saved deal for good. You will be signed out, and there is no undo. Your waitlist email, if you gave one, is separate: remove that on the unsubscribe page.',
+    deleteButton: 'Delete my account',
+    deleteConfirm: 'Yes, delete my account',
+    deleteCancel: 'Cancel',
+    deleteFailed: 'Could not delete your account. Try again.',
     failed: 'Could not load your saved deals. Reload the page to try again.',
   },
 }

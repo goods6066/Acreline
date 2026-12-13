@@ -238,6 +238,7 @@ The waitlist and the calculator still need no account.
 | `POST /api/auth/signup` | `{email, password}` → `201 {user}`, sets the session cookie |
 | `POST /api/auth/signin` | `{email, password}` → `200 {user}`, sets the session cookie |
 | `POST /api/auth/signout` | clears the cookie and deletes the session row |
+| `DELETE /api/auth/user` | deletes the signed-in person's account and every row that belongs to it |
 | `GET /api/auth/me` | `{user}` or `{user: null}` |
 | `POST /api/auth/forgot` | `{email}` → always `200 {ok:true}`; emails a reset link when the address has an account |
 | `POST /api/auth/reset` | `{token, password}` → changes the password, ends every session, marks the link used |

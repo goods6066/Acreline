@@ -55,6 +55,8 @@ export const signUp = (email: string, password: string) =>
 
 export const signOut = () => request<{ ok: true }>('/api/auth/signout', { method: 'POST' })
 
+export const deleteAccount = () => request<{ ok: true }>('/api/auth/user', { method: 'DELETE' })
+
 export const listSavedDeals = () => request<{ deals: SavedDeal[] }>('/api/deals').then((body) => body.deals)
 
 export const saveDeal = (deal: DealDraft) =>

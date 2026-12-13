@@ -31,6 +31,19 @@ export function sqliteDb() {
         all: () => bound(sql, []).all(),
       }
     },
+    // D1 runs a batch as one transaction; the account delete relies on that.
+    batch: async (statements: { run: () => Promise<unknown> }[]) => {
+      raw.run('BEGIN')
+      try {
+        const results = []
+        for (const statement of statements) results.push(await statement.run())
+        raw.run('COMMIT')
+        return results
+      } catch (error) {
+        raw.run('ROLLBACK')
+        throw error
+      }
+    },
   }
 
   return { db: db as unknown as D1Database, raw, statements }
