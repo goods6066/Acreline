@@ -107,11 +107,33 @@ export const steps = {
 }
 
 export const deals = {
-  eyebrow: 'Preview of the deal feed',
-  title: 'What the scanner will return',
+  eyebrow: 'Recent county sales',
+  title: 'Real records from Cuyahoga County',
   description:
-    'A preview of the scanner output: price, estimated rent and cash flow. Every deal below is an example; live inventory appears once a market is connected.',
+    'Recorded sales read from Cuyahoga County public parcel data, Cleveland first. Every card names the county record and the date we read it. These are sales that already closed and were recorded by the county. They are not properties for sale, and no amount here is an asking price.',
+  liveNote: 'Live: recorded Cuyahoga County sales, read from the county public data — not properties for sale',
   note: 'Preview: example properties with illustrative underwriting, not live inventory',
+  loading: 'Loading the latest Cuyahoga County records…',
+  failed: 'The county records could not be loaded just now. The example cards below are not live inventory.',
+  live: {
+    salePriceLabel: 'recorded sale',
+    noPrice: 'No amount in this record',
+    sourceName: 'Cuyahoga County',
+    read: 'read',
+    view: 'View record',
+    saveUnavailable: 'This record does not carry enough fields to save.',
+    back: 'Back to the deal feed',
+    parcel: 'Parcel number',
+    propertyType: 'County description',
+    deedType: 'Deed type',
+    zip: 'ZIP',
+    saleDate: 'Sale date',
+    sourceLabel: 'Source',
+    readOn: 'Read on',
+    countyRecord: 'Open the county record',
+    dataset: 'The county dataset',
+    disclaimer: 'Public county data, provided "as is". Acreline AI is not Cuyahoga County and does not guarantee these records. Check the county record before you act on one.',
+  },
   items: [
     {
       address: '1420 Marigold St',
@@ -235,13 +257,14 @@ export const auth = {
     eyebrow: 'Your account',
     title: 'Your saved deals',
     description: 'The deals you saved, newest first, with the numbers you saved them with.',
-    note: 'Preview deals are examples with illustrative numbers, not live listings.',
+    note: 'Example preview cards are illustrations. Cuyahoga County records are public county data: recorded sales, not offers to sell and not an asking price.',
     loading: 'Loading your saved deals…',
     empty: 'No saved deals yet.',
     emptyHint: 'Save one from the deal feed preview or from the calculator.',
     browse: 'See the deal feed',
     calculator: 'Open the calculator',
     previewChip: 'Example preview',
+    liveChip: 'County record',
     calculatorChip: 'Calculator',
     savedOn: 'Saved',
     remove: 'Remove',
@@ -367,7 +390,7 @@ export const faq = {
     },
     {
       q: 'Where do the deals come from?',
-      a: 'County records, probate filings, sheriff sales, tax-deed auctions, HUD and bank REO lists, plus stale and expired listings. Once the scanner runs in your market, each deal will name its source and the date it was pulled.',
+      a: 'The live feed reads Cuyahoga County public parcel sales data: recorded sales, Cleveland first. Every card names the county record and the date we read it. The wider scanner is designed to add probate filings, tax-deed auctions, HUD and bank REO lists and stale listings, and each of those will name its source the same way. County data is published monthly and can be out of date: Acreline is not the county and does not guarantee it, and a record is a sale that already closed, not a property for sale.',
     },
     {
       q: 'How accurate is the underwriting?',

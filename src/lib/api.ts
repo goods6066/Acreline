@@ -2,7 +2,7 @@
 // error message the server chose, so the pages stay about layout.
 
 export type SessionUser = { id: number; email: string }
-export type DealKind = 'preview' | 'calculator'
+export type DealKind = 'preview' | 'calculator' | 'live'
 export type DealFormat = 'usd' | 'usd2' | 'pct' | 'ratio' | 'int'
 export type DealNumber = { label: string; value: number; format: DealFormat }
 
@@ -22,6 +22,56 @@ export type DealDraft = {
   title: string
   subtitle?: string
   numbers: DealNumber[]
+}
+
+// One real record from the county layer. Every field can be null except the
+// ones the page needs to name the record at all. A null amount is not zero: it
+// means the county record does not carry one, and the card shows nothing.
+export type LiveDeal = {
+  id: number
+  key: string
+  title: string
+  cityLine: string
+  city: string
+  state: string
+  zip: string | null
+  parcel: string
+  saleDate: string
+  deedType: string | null
+  propertyType: string | null
+  saleAmount: number | null
+  pricePerSqft: number | null
+  certifiedTaxTotal: number | null
+  beds: number | null
+  baths: number | null
+  livingArea: number | null
+  numbers: DealNumber[]
+  sourceUrl: string
+  readOn: string
+}
+
+export type LiveFeed = {
+  source: {
+    id: string
+    name: string
+    publisher: string
+    pageUrl: string
+    update: string
+    disclaimer: string
+  }
+  deals: LiveDeal[]
+  total: number
+  latestSaleDate: string | null
+  lastRun: {
+    id: number
+    started_at: string
+    finished_at: string | null
+    pages: number
+    fetched: number
+    written: number
+    error: string | null
+  } | null
+  error?: string
 }
 
 export class ApiError extends Error {
@@ -63,3 +113,8 @@ export const saveDeal = (deal: DealDraft) =>
   request<{ deal: SavedDeal }>('/api/deals', { method: 'POST', body: JSON.stringify(deal) }).then((body) => body.deal)
 
 export const unsaveDeal = (id: number) => request<{ ok: true }>(`/api/deals/${id}`, { method: 'DELETE' })
+
+export const listLiveDeals = () => request<LiveFeed>('/api/live-deals')
+
+export const getLiveDeal = (id: number) =>
+  request<{ deal: LiveDeal }>(`/api/live-deals/${id}`).then((body) => body.deal)

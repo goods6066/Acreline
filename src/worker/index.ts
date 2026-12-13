@@ -4,7 +4,9 @@ import { bodyLimit } from 'hono/body-limit'
 import { setCookie } from 'hono/cookie'
 
 import { createSession, endAllSessions, endSession, randomToken, RESET_MS, SESSION_COOKIE, SESSION_MS, sessionUser, sha256Hex } from './auth'
+import { SOURCE as LIVE_SOURCE } from './cuyahoga'
 import { ensureSchema } from './db'
+import { runIngest } from './ingest'
 import { privacyPage, termsPage } from './legal'
 import { sendInviteEmail, sendResetEmail } from './mail'
 import { connectionKey, takeAuthSlot, takeSignupSlot, type AuthBucket } from './limits'
@@ -488,7 +490,7 @@ const MIN_PASSWORD_LENGTH = 10
 const MAX_PASSWORD_LENGTH = 200
 const MAX_DEAL_KEY = 400
 const MAX_DEAL_NUMBERS = 12
-const DEAL_KINDS = ['preview', 'calculator'] as const
+const DEAL_KINDS = ['preview', 'calculator', 'live'] as const
 
 type DealKind = (typeof DEAL_KINDS)[number]
 type DealNumber = { label: string; value: number; format: string }
@@ -946,6 +948,229 @@ app.delete('/api/deals/:id', async (c) => {
   }
 })
 
+// ---------------------------------------------------------------------------
+// The live feed. One public county source, read by the scheduled job in
+// ingest.ts. A record shows only what the county gave us: where the county has
+// no amount the card shows no amount, and no figure here is estimated. These
+// rows are sales that already closed and were recorded, never properties for
+// sale and never an asking price.
+// ---------------------------------------------------------------------------
+
+const FEED_LIMIT_DEFAULT = 24
+const FEED_LIMIT_MAX = 60
+const feedCache = { 'Cache-Control': 'public, max-age=300' }
+// A fresh deployment fills its empty table once, in the background. The window
+// stops a burst of visitors starting a burst of county fetches.
+const AUTO_INGEST_WINDOW_MS = 10 * 60 * 1000
+
+const DEAL_COLUMNS = `id, deal_key, source, source_record_id, source_url, fetched_at, parcel_number, address, city,
+  state, zip, sale_amount, sale_date, deed_type, property_type, beds, baths, living_area, certified_tax_total`
+
+type CountyDealRow = {
+  id: number
+  deal_key: string
+  source: string
+  source_record_id: string
+  source_url: string
+  fetched_at: string
+  parcel_number: string
+  address: string
+  city: string
+  state: string
+  zip: string | null
+  sale_amount: number | null
+  sale_date: string
+  deed_type: string | null
+  property_type: string | null
+  beds: number | null
+  baths: number | null
+  living_area: number | null
+  certified_tax_total: number | null
+}
+
+type IngestRunRow = {
+  id: number
+  source: string
+  started_at: string
+  finished_at: string | null
+  pages: number
+  fetched: number
+  written: number
+  error: string | null
+}
+
+function titleCase(value: string) {
+  return value
+    .toLowerCase()
+    .replace(/(^|[\s-])([a-z])/g, (_match, lead: string, letter: string) => lead + letter.toUpperCase())
+}
+
+// The numbers a person can save with a record. Built once, here, so the browser
+// can never add a figure the county did not publish.
+function countyNumbers(row: CountyDealRow): DealNumber[] {
+  const numbers: DealNumber[] = []
+  if (row.sale_amount !== null) numbers.push({ label: 'Recorded sale', value: row.sale_amount, format: 'usd' })
+  if (row.sale_amount !== null && row.living_area !== null && row.living_area > 0) {
+    numbers.push({ label: 'Sale $/sqft', value: Math.round(row.sale_amount / row.living_area), format: 'usd' })
+  }
+  if (row.certified_tax_total !== null) {
+    numbers.push({ label: 'County tax value', value: row.certified_tax_total, format: 'usd' })
+  }
+  if (row.beds !== null) numbers.push({ label: 'Beds', value: row.beds, format: 'int' })
+  if (row.baths !== null) numbers.push({ label: 'Baths', value: row.baths, format: 'int' })
+  if (row.living_area !== null) numbers.push({ label: 'Living area', value: row.living_area, format: 'int' })
+  return numbers
+}
+
+function countyDeal(row: CountyDealRow) {
+  const city = titleCase(row.city)
+  const cityLine = `${city}, ${row.state}${row.zip ? ` ${row.zip}` : ''}`
+  const pricePerSqft =
+    row.sale_amount !== null && row.living_area !== null && row.living_area > 0
+      ? Math.round(row.sale_amount / row.living_area)
+      : null
+
+  return {
+    id: row.id,
+    key: row.deal_key,
+    title: row.address,
+    cityLine,
+    city,
+    state: row.state,
+    zip: row.zip,
+    parcel: row.parcel_number,
+    saleDate: row.sale_date,
+    deedType: row.deed_type,
+    propertyType: row.property_type,
+    saleAmount: row.sale_amount,
+    pricePerSqft,
+    certifiedTaxTotal: row.certified_tax_total,
+    beds: row.beds,
+    baths: row.baths,
+    livingArea: row.living_area,
+    numbers: countyNumbers(row),
+    sourceUrl: row.source_url,
+    readOn: row.fetched_at,
+  }
+}
+
+function liveSource() {
+  return {
+    id: LIVE_SOURCE.id,
+    name: LIVE_SOURCE.name,
+    publisher: LIVE_SOURCE.publisher,
+    pageUrl: LIVE_SOURCE.pageUrl,
+    update: LIVE_SOURCE.update,
+    disclaimer: LIVE_SOURCE.disclaimer,
+  }
+}
+
+// The table fills itself on the first request after a deploy, so the feed is
+// never empty while a cron tick is hours away. No execution context (tests, or
+// a runtime without one) means no background fetch.
+async function fillEmptyTable(c: Context<{ Bindings: Env }>) {
+  let context: { waitUntil(promise: Promise<unknown>): void } | undefined
+  try {
+    context = c.executionCtx
+  } catch {
+    context = undefined
+  }
+  if (!context) return
+
+  const db = c.env?.DB
+  if (!db) return
+  try {
+    const latest = await db
+      .prepare('SELECT started_at FROM ingest_runs ORDER BY id DESC LIMIT 1')
+      .all<{ started_at: string }>()
+    const last = latest.results[0]?.started_at
+    if (last && Date.now() - Date.parse(last) < AUTO_INGEST_WINDOW_MS) return
+    context.waitUntil(runIngest(c.env as Env))
+  } catch {
+    // A feed that cannot start a run still answers; the cron will try later.
+  }
+}
+
+app.get('/api/live-deals', async (c) => {
+  const requested = Number.parseInt(c.req.query('limit') ?? '', 10)
+  const limit = Number.isFinite(requested)
+    ? Math.min(Math.max(requested, 1), FEED_LIMIT_MAX)
+    : FEED_LIMIT_DEFAULT
+  const source = liveSource()
+
+  const db = c.env?.DB
+  if (!db) return c.json({ source, deals: [], total: 0, latestSaleDate: null, lastRun: null }, 200, feedCache)
+
+  try {
+    await ensureSchema(db)
+    const rows = await db
+      .prepare(`SELECT ${DEAL_COLUMNS} FROM county_deals WHERE source = ? ORDER BY sale_date DESC, id DESC LIMIT ?`)
+      .bind(LIVE_SOURCE.id, limit)
+      .all<CountyDealRow>()
+    const stats = await db
+      .prepare('SELECT COUNT(*) AS total, MAX(sale_date) AS newest FROM county_deals WHERE source = ?')
+      .bind(LIVE_SOURCE.id)
+      .all<{ total: number; newest: string | null }>()
+    const runs = await db
+      .prepare(
+        'SELECT id, source, started_at, finished_at, pages, fetched, written, error FROM ingest_runs ORDER BY id DESC LIMIT 1',
+      )
+      .all<IngestRunRow>()
+
+    const total = stats.results[0]?.total ?? 0
+    if (total === 0) await fillEmptyTable(c)
+
+    return c.json(
+      {
+        source,
+        deals: rows.results.map(countyDeal),
+        total,
+        latestSaleDate: stats.results[0]?.newest ?? null,
+        lastRun: runs.results[0] ?? null,
+      },
+      200,
+      feedCache,
+    )
+  } catch {
+    return c.json(
+      { source, deals: [], total: 0, latestSaleDate: null, lastRun: null, error: 'The county feed is unavailable.' },
+      503,
+      noStore,
+    )
+  }
+})
+
+app.get('/api/live-deals/:id', async (c) => {
+  const id = Number.parseInt(c.req.param('id'), 10)
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'That record does not exist.' }, 404, noStore)
+
+  const db = c.env?.DB
+  if (!db) return c.json({ error: 'The county feed is unavailable.' }, 503, noStore)
+
+  try {
+    await ensureSchema(db)
+    const found = await db
+      .prepare(`SELECT ${DEAL_COLUMNS} FROM county_deals WHERE id = ? AND source = ?`)
+      .bind(id, LIVE_SOURCE.id)
+      .all<CountyDealRow>()
+    const row = found.results[0]
+    if (!row) return c.json({ error: 'That record does not exist.' }, 404, noStore)
+    return c.json({ deal: countyDeal(row) }, 200, feedCache)
+  } catch {
+    return c.json({ error: 'The county feed is unavailable.' }, 503, noStore)
+  }
+})
+
+// A manual run, for the owner. It is shut until SUBSCRIBERS_TOKEN exists, and it
+// never shows or changes that secret. The daily cron does not use this route.
+app.post('/api/ingest', async (c) => {
+  const blocked = await denied(c)
+  if (blocked) return blocked
+
+  const result = await runIngest(c.env as Env)
+  return c.json({ ok: !result.error, ...result }, result.error ? 502 : 200, noStore)
+})
+
 // The two plain pages the reset email needs. Like /unsubscribe, the Worker
 // serves them itself because the site has no router.
 app.get('/forgot', (c) => c.html(forgotPage, 200, { 'Cache-Control': 'no-store' }))
@@ -955,4 +1180,14 @@ app.all('/api/*', (c) => c.json({ error: 'Not found.' }, 404))
 
 app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw))
 
-export default app
+// Cloudflare calls `scheduled` on the module's default export for the cron in
+// wrangler.jsonc. The handler never throws into the runtime: a failed run leaves
+// an error on its ingest_runs row and the next tick tries again.
+type ScheduledArgs = [controller: { scheduledTime: number; cron: string }, env: Env, context: { waitUntil(promise: Promise<unknown>): void }]
+
+const worker = app as typeof app & { scheduled?: (...args: ScheduledArgs) => void }
+worker.scheduled = (_controller, env, context) => {
+  context.waitUntil(runIngest(env))
+}
+
+export default worker

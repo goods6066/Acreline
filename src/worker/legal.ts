@@ -94,7 +94,7 @@ const privacyBody = `
   <li>your <strong>email address</strong>, lowercased, and when the account was created;</li>
   <li>your <strong>password</strong>, stored only as a slow one-way hash (PBKDF2) with a random salt that is unique to you. The password itself is never stored, logged, shown back to you or sent by email;</li>
   <li>your <strong>sign-in sessions</strong>: when a sign-in started, when it expires (30 days), and a one-way hash of the cookie's token. The token itself stays in your browser, and signing out deletes the row;</li>
-  <li>your <strong>saved deals</strong>: the title, where it came from (an example in the preview feed, or your own calculator figures) and the numbers you chose to save.</li>
+  <li>your <strong>saved deals</strong>: the title, where it came from (an example in the preview feed, a county record from the deal feed, or your own calculator figures) and the numbers you chose to save.</li>
 </ul>
 <p>Password reset links are stored the same way as session tokens — a one-way hash, one use, one hour — and are marked used when they are used. Nothing else about you is collected: no name, phone number, address, payment details or profile.</p>
 
@@ -115,6 +115,10 @@ const privacyBody = `
 <h2>Cookies and logs</h2>
 <p>The site runs no analytics and no advertising scripts. If you sign in, it sets one cookie: an httpOnly, Secure, SameSite=Lax session token, so the next page knows who you are. That cookie holds no personal details, cannot be read by page scripts, and is cleared when you sign out. Before you sign in there is no cookie at all.</p>
 <p>Our hosting provider keeps standard request logs — IP address, browser, time — for security and reliability, as every web host does. Those logs are separate from the signup and account tables and are not used to build a profile of you. The page loads one font from Google Fonts, which means Google sees the request for it, including your IP address.</p>
+
+<h2>Deal data from Cuyahoga County</h2>
+<p>The deal feed shows records from Cuyahoga County, Ohio, read from the county's own public parcel sales data. A record holds a property address, a parcel number, the recorded sale amount and date, the county's property description, and building figures the county publishes. It holds no owner name, no contact detail and nothing about you.</p>
+<p>The county publishes that data as a public service, "as is", and it can be wrong, incomplete or out of date. We do not correct it, fill a gap or estimate a missing figure: where the county records no amount, the page shows no amount. A record is a sale that already closed and was recorded by the county. It is not an offer, not an asking price and not a property for sale. Acreline AI is not Cuyahoga County and does not guarantee the data.</p>
 
 <h2>How long we keep it</h2>
 <p>Until you remove it. Use <a href="/unsubscribe">the unsubscribe page</a> and the row is deleted immediately — no confirmation step, no "are you sure", no thirty-day grace period. Removing an address that is not on the list is answered the same way, so the page cannot be used to check who is on it. Copies may remain in our hosting provider's automatic database backups for a short period before those backups age out.</p>
@@ -137,7 +141,8 @@ const termsBody = `
 <p>These terms cover this website and the Acreline AI waitlist. By using the site or submitting your email address, you agree to them. If you do not, please do not use the site.</p>
 
 <h2>What Acreline is</h2>
-<p>Acreline AI is an early-stage product for real estate investors: AI agents that scan public records and listings, underwrite properties, and draft seller outreach. This site is the waitlist for it. The deal cards shown on this page are examples with illustrative underwriting, not live inventory and not offers to sell property.</p>
+<p>Acreline AI is an early-stage product for real estate investors: AI agents that scan public records and listings, underwrite properties, and draft seller outreach. This site is the waitlist for it.</p>
+<p>The deal feed has two states, and both are labelled. Where records are available it shows real records read from Cuyahoga County public parcel sales data: a sale that already closed and was recorded by the county, with the source and the date we read it on every card. Those records are public county data, provided "as is", and Acreline AI is not Cuyahoga County and does not guarantee them. They are not listings, not offers to sell and not asking prices. Where no records are available the feed shows example cards, marked as examples, with illustrative underwriting and no county source.</p>
 <p>Acreline is not a licensed real estate brokerage, lender, attorney, accountant, or investment adviser, and nothing here is legal, tax, or investment advice. Every number on this site is an estimate that you should verify — with an inspection, a title search, and local professionals — before you commit money.</p>
 
 <h2>Invites and pricing</h2>

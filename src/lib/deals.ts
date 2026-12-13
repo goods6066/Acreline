@@ -42,6 +42,19 @@ export function calculatorDealKey(inputs: CalculatorInputs) {
   return `calc:${inputs.loanType}:${NUMERIC_FIELDS.map((field) => inputs[field]).join(',')}`
 }
 
+// A county sale date is a calendar day, not an instant. It is formatted from its
+// own parts so a reader west of UTC never sees the day before.
+export function calendarDate(iso: string) {
+  const [year, month, day] = iso.slice(0, 10).split('-').map(Number)
+  if (!year || !month || !day) return iso
+  return new Date(Date.UTC(year, month - 1, day)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
 export function savedOn(iso: string) {
   return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }

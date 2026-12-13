@@ -17,5 +17,9 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": true
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // One run a day, quiet hours UTC. The county layer updates monthly, so this is
+  // already more often than the source changes; it keeps an incremental pull
+  // small and lets a missed day correct itself.
+  "triggers": { "cron": ["17 6 * * *"] }
 }

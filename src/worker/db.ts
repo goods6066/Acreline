@@ -7,6 +7,7 @@
 // apply the same statements by hand to a database in their own Cloudflare
 // account. This module is the one place that runs them at deploy time.
 import accountsMigration from '../../migrations/0002_accounts.sql?raw'
+import countyDealsMigration from '../../migrations/0003_county_deals.sql?raw'
 
 const baseSchema = [
   `CREATE TABLE IF NOT EXISTS subscribers (
@@ -47,7 +48,7 @@ export function ensureSchema(db: D1Database) {
   let ready = schemas.get(db)
   if (!ready) {
     ready = (async () => {
-      for (const sql of [...baseSchema, ...migrationStatements(accountsMigration)]) {
+      for (const sql of [...baseSchema, ...migrationStatements(accountsMigration), ...migrationStatements(countyDealsMigration)]) {
         await db.prepare(sql).run()
       }
       // Databases created before the invite email existed have no invited_at
