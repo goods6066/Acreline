@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import fixture from './fixtures/cuyahoga-sales.json'
 import { ensureSchema } from '../src/worker/db'
-import { MAX_PAGES, PAGE_SIZE, runIngest } from '../src/worker/ingest'
+import { FIRST_RUN_ROWS, MAX_PAGES, PAGE_SIZE, runIngest } from '../src/worker/ingest'
 import { sqliteDb } from './helpers/d1'
 
 const features = (fixture as { features: unknown[] }).features
@@ -97,21 +97,48 @@ test('a second identical run adds no rows and makes no duplicates', async () => 
   expect(new Set(keys.map((key) => key.deal_key)).size).toBe(keys.length)
 })
 
-test('a run never pages past the cap', async () => {
+// Freebuff Sites' free plan pauses a site at 20,000 database row writes a day,
+// and each county row costs about four. A first run must stay well below it.
+test('a first run stops at the row budget, so one day cannot pass the write cap', async () => {
   const { db, raw } = sqliteDb()
-  const calls: number[] = []
-  const fetchImpl = (async () => {
-    calls.push(1)
-    // Always a full page, so only the cap can stop it.
+  const calls: string[] = []
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    calls.push(String(input))
+    // Always as many rows as were asked for, so only the budget can stop it.
+    const count = Number(new URL(String(input)).searchParams.get('resultRecordCount') ?? PAGE_SIZE)
+    return new Response(JSON.stringify(generatedPage(count, calls.length * PAGE_SIZE)), { status: 200 })
+  }) as unknown as typeof fetch
+
+  const result = await runIngest({ DB: db }, { fetchImpl, wait: async () => {} })
+
+  expect(FIRST_RUN_ROWS).toBe(3_000)
+  expect(result.error).toBeUndefined()
+  expect(calls.length).toBe(2)
+  expect(result.fetched).toBe(FIRST_RUN_ROWS)
+  expect(counts(raw).deals).toBe(FIRST_RUN_ROWS)
+  // The second ask is only for what the budget still allows.
+  expect(decodeURIComponent(calls[1])).toContain('resultRecordCount=1000')
+})
+
+test('a later run still pages up to the page cap', async () => {
+  const { db, raw } = sqliteDb()
+  await ensureSchema(db)
+  raw.run(
+    `INSERT INTO county_deals (deal_key, source, source_record_id, source_url, fetched_at, parcel_number, address, city, state, sale_date)
+     VALUES ('cuyahoga:old', 'cuyahoga-sales', '1', 'u', '2026-12-12T00:00:00.000Z', 'old', '1 OLD', 'CLEVELAND', 'OH', '2026-08-31')`,
+  )
+
+  const calls: string[] = []
+  const fetchImpl = (async (input: RequestInfo | URL) => {
+    calls.push(String(input))
     return new Response(JSON.stringify(generatedPage(PAGE_SIZE, calls.length * PAGE_SIZE)), { status: 200 })
   }) as unknown as typeof fetch
 
   const result = await runIngest({ DB: db }, { fetchImpl, wait: async () => {} })
 
   expect(calls.length).toBe(MAX_PAGES)
-  expect(result.pages).toBe(MAX_PAGES)
   expect(result.fetched).toBe(MAX_PAGES * PAGE_SIZE)
-  expect(counts(raw).deals).toBe(MAX_PAGES * PAGE_SIZE)
+  expect(counts(raw).deals).toBe(MAX_PAGES * PAGE_SIZE + 1)
 })
 
 test('a failed fetch is recorded, writes nothing and leaves an error', async () => {

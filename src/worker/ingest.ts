@@ -21,6 +21,15 @@ export const MAX_PAGES = 3
 // asks for a year and the page cap keeps the newest pages.
 export const BACKFILL_DAYS = 400
 export const OVERLAP_DAYS = 14
+// Freebuff Sites' free plan allows 20,000 database row writes a day, and pauses
+// the whole site for the rest of the day when a site passes it. One county row
+// costs about four writes: the row itself, its unique key index, the feed index
+// and the table's counter. A first run therefore stops at 3,000 rows — about
+// 12,000 writes — so the day still has room for accounts, saved deals and the
+// next refresh. On 13 December 2026 the first run took 5,882 rows, which came to
+// about 24,000 writes and paused the site. Later runs read only the last two
+// weeks (a few hundred rows), so they stay far below the cap.
+export const FIRST_RUN_ROWS = 3000
 export const PAGE_DELAY_MS = 1000
 export const RUN_BUDGET_MS = 20_000
 export const USER_AGENT = 'AcrelineAI/1.0 (+https://www.acreline-ai.com; Cuyahoga County public data ingest)'
@@ -72,7 +81,7 @@ export function dayString(ms: number) {
   return new Date(ms).toISOString().slice(0, 10)
 }
 
-export function queryUrl(since: string, offset: number) {
+export function queryUrl(since: string, offset: number, count = PAGE_SIZE) {
   const where = `PAR_CITY='${SOURCE.city}' AND SALE_DATE >= DATE '${since}'`
   const parts = [
     `where=${encodeURIComponent(where)}`,
@@ -80,7 +89,7 @@ export function queryUrl(since: string, offset: number) {
     'returnGeometry=false',
     `orderByFields=${encodeURIComponent('SALE_DATE DESC,OBJECTID ASC')}`,
     `resultOffset=${offset}`,
-    `resultRecordCount=${PAGE_SIZE}`,
+    `resultRecordCount=${count}`,
     'f=json',
   ]
   return `${SOURCE.layerUrl}/query?${parts.join('&')}`
@@ -99,7 +108,7 @@ async function sinceDate(db: D1Database, now: number) {
   const start = newest
     ? Date.parse(`${newest}T00:00:00Z`) - OVERLAP_DAYS * 86_400_000
     : now - BACKFILL_DAYS * 86_400_000
-  return dayString(Number.isFinite(start) ? start : now - BACKFILL_DAYS * 86_400_000)
+  return { since: dayString(Number.isFinite(start) ? start : now - BACKFILL_DAYS * 86_400_000), firstRun: !newest }
 }
 
 async function writeDeals(db: D1Database, deals: CountyDeal[], fetchedAt: string) {
@@ -157,14 +166,20 @@ export async function runIngest(env: IngestEnv, options: IngestOptions = {}): Pr
   const result: IngestResult = { source: SOURCE.id, runId, pages: 0, fetched: 0, written: 0 }
 
   try {
-    const since = await sinceDate(db, startedAt)
+    const { since, firstRun } = await sinceDate(db, startedAt)
+    // A first run has no rows to bound it, so it takes the newest rows up to the
+    // write budget. A later run has a two-week window and is small anyway.
+    const budget = firstRun ? FIRST_RUN_ROWS : Number.POSITIVE_INFINITY
     let offset = 0
 
     for (let page = 0; page < MAX_PAGES; page += 1) {
       if (page > 0) await wait(PAGE_DELAY_MS)
       if (now() - startedAt > RUN_BUDGET_MS) break
+      const remaining = budget - result.fetched
+      if (remaining <= 0) break
+      const count = Math.min(PAGE_SIZE, remaining)
 
-      const response = await fetchImpl(queryUrl(since, offset), {
+      const response = await fetchImpl(queryUrl(since, offset, count), {
         headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       })
@@ -174,11 +189,14 @@ export async function runIngest(env: IngestEnv, options: IngestOptions = {}): Pr
       if (body.error) throw new Error(`The county layer returned an error: ${body.error.message ?? 'unknown'}.`)
 
       const features = Array.isArray(body.features) ? body.features : []
+      // The county honours the count we ask for. Slice anyway: the row budget is
+      // a hard cap on writes, not a request the source can overrun.
+      const rows = features.slice(0, count)
       result.pages += 1
-      result.fetched += features.length
-      result.written += await writeDeals(db, normaliseSales(features), new Date(now()).toISOString())
+      result.fetched += rows.length
+      result.written += await writeDeals(db, normaliseSales(rows), new Date(now()).toISOString())
 
-      if (features.length < PAGE_SIZE) break
+      if (features.length < count) break
       offset += features.length
     }
   } catch (error) {
