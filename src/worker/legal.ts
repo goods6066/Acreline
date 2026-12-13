@@ -120,7 +120,7 @@ const privacyBody = `
 <p>Until you remove it. Use <a href="/unsubscribe">the unsubscribe page</a> and the row is deleted immediately — no confirmation step, no "are you sure", no thirty-day grace period. Removing an address that is not on the list is answered the same way, so the page cannot be used to check who is on it. Copies may remain in our hosting provider's automatic database backups for a short period before those backups age out.</p>
 
 <h2>Your choices</h2>
-<p>You can delete your waitlist address at any time on the <a href="/unsubscribe">unsubscribe page</a>, and remove saved deals one at a time on the <a href="/account">account page</a>. If you want to know what we hold, want something corrected, or want an account and everything in it deleted, write to the address in the From line of your invite email and we will answer. You do not need an account to use the site, and there is nothing else to opt out of.</p>
+<p>You can delete your waitlist address at any time on the <a href="/unsubscribe">unsubscribe page</a>, and remove saved deals one at a time on the <a href="/account">account page</a>. A signed-in person can delete their account on the account page: that removes the account, its sign-in sessions and every saved deal, immediately and for good. If you want to know what we hold or want something corrected, write to the address in the From line of your invite email and we will answer. You do not need an account to use the site, and there is nothing else to opt out of.</p>
 
 <h2>Children</h2>
 <p>Acreline is a business tool for adults. It is not directed at children, and we do not knowingly collect an address from anyone under 18. If one was submitted, remove it on the unsubscribe page and it is gone.</p>

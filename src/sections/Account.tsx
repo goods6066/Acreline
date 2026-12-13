@@ -3,7 +3,15 @@ import { useEffect, useState } from 'react'
 import { Button } from '../components/Button'
 import { Container } from '../components/Container'
 import { auth } from '../content'
-import { getSession, listSavedDeals, signOut, unsaveDeal, type SavedDeal, type SessionUser } from '../lib/api'
+import {
+  deleteAccount,
+  getSession,
+  listSavedDeals,
+  signOut,
+  unsaveDeal,
+  type SavedDeal,
+  type SessionUser,
+} from '../lib/api'
 import { formatDealNumber, savedOn } from '../lib/deals'
 import { Footer } from './Footer'
 import { Nav } from './Nav'
@@ -15,6 +23,8 @@ export function AccountPage() {
   const [deals, setDeals] = useState<SavedDeal[]>([])
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [message, setMessage] = useState('')
+  const [confirming, setConfirming] = useState(false)
+  const [deleting, setDeleting] = useState(false)
 
   useEffect(() => {
     document.title = auth.account.title
@@ -56,6 +66,19 @@ export function AccountPage() {
       await signOut()
     } finally {
       window.location.assign('/')
+    }
+  }
+
+  // The second press is the one that deletes: the first only opens the warning.
+  async function removeAccount() {
+    setDeleting(true)
+    setMessage('')
+    try {
+      await deleteAccount()
+      window.location.assign('/')
+    } catch {
+      setMessage(auth.account.deleteFailed)
+      setDeleting(false)
     }
   }
 
@@ -131,6 +154,35 @@ export function AccountPage() {
               </article>
             ))}
           </div>
+
+          <section className="depth relative mt-10 rounded-card bg-surface p-6">
+            <h2 className="text-[16px] font-semibold">{auth.account.deleteTitle}</h2>
+            <p className="mt-2 max-w-xl text-[13px] leading-relaxed text-muted">{auth.account.deleteWarning}</p>
+
+            {confirming ? (
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <Button
+                  variant="secondary"
+                  onClick={removeAccount}
+                  disabled={deleting}
+                  className="text-accent-3 [--depth-edge:rgb(255_77_109/0.45)]"
+                >
+                  {auth.account.deleteConfirm}
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirming(false)} disabled={deleting}>
+                  {auth.account.deleteCancel}
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => setConfirming(true)}
+                className="mt-4 text-accent-3 [--depth-edge:rgb(255_77_109/0.35)]"
+              >
+                {auth.account.deleteButton}
+              </Button>
+            )}
+          </section>
 
           {message && <p className="mt-6 text-[13px] text-accent-3">{message}</p>}
         </Container>

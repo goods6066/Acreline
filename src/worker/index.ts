@@ -814,6 +814,32 @@ app.post('/api/auth/reset', async (c) => {
   }
 })
 
+// A signed-in person removing their own account. The four statements run as one
+// batch, so a failure cannot leave a half-deleted account behind. Every clause
+// is keyed by the session's own user id: this can never delete another account's
+// rows, and the waitlist table is not named here at all.
+app.delete('/api/auth/user', async (c) => {
+  const db = c.env?.DB
+  if (!db) return unavailable(c)
+
+  try {
+    await ensureSchema(db)
+    const user = await sessionUser(db, c.req.raw.headers)
+    if (!user) return c.json({ error: 'Sign in to delete your account.' }, 401, noStore)
+
+    await db.batch([
+      db.prepare('DELETE FROM saved_deals WHERE user_id = ?').bind(user.id),
+      db.prepare('DELETE FROM password_resets WHERE user_id = ?').bind(user.id),
+      db.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+      db.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
+    ])
+    clearSessionCookie(c)
+    return c.json({ ok: true }, 200, noStore)
+  } catch {
+    return c.json({ error: 'We could not delete your account. Please try again.' }, 500, noStore)
+  }
+})
+
 // A signed-in person's saved deals, newest first. Every query carries the user
 // id, so one account can never read or delete another account's rows.
 app.get('/api/deals', async (c) => {

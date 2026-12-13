@@ -295,6 +295,8 @@ test('the footer legal pages are served as HTML and promise only the address is 
   expect(privacyHtml).toContain('<h1>Privacy</h1>')
   expect(privacyHtml).toContain('we store the email address you submit, and nothing else about you')
   expect(privacyHtml).toContain('href="/unsubscribe"')
+  // The account can be deleted by its owner, and the page says so.
+  expect(privacyHtml).toContain('delete their account on the account page')
   // The anti-abuse counter is documented rather than hidden, and it holds a
   // hash of the connection rather than the connection's address.
   expect(privacyHtml).toContain('anti-abuse counter')
